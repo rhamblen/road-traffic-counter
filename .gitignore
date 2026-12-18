@@ -1,0 +1,17 @@
+# Secrets and real addresses
+.env
+!.env.example
+deploy/.env
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+
+# Runtime state (never commit the database, models or camera pictures)
+data/
+*.db
+*.pt
+*.jpg
+*.png

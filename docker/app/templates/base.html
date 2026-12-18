@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Road traffic counter{% endblock %}</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">🚗 Road&nbsp;traffic&nbsp;counter</div>
+    <nav>
+      <a href="/" class="{{ 'on' if active == 'live' }}">Live</a>
+    </nav>
+  </header>
+  <main>
+    {% block content %}{% endblock %}
+  </main>
+  <footer class="foot">
+    <a href="/health" class="muted">health</a>
+    {# Identifies the running build: "-dev" means unreleased work on top of the last tag #}
+    <span class="muted" title="Running build — matches the GitHub release tag when released">v{{ app_version }}{% if app_build %} ({{ app_build }}){% endif %}</span>
+  </footer>
+</body>
+</html>

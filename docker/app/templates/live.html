@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Live</h1>
+<p class="muted">Cars, vans, lorries and buses passing on the road. People, pets and parked cars aren't counted.</p>
+
+<div class="status-line"><span id="dot" class="dot"></span><span id="state">connecting…</span><span id="last" class="muted"></span></div>
+
+<section class="tiles">
+  <div class="tile"><div class="label">This hour · to {{ right_name }}</div><div class="num" id="cur-right">–</div></div>
+  <div class="tile"><div class="label">This hour · to {{ left_name }}</div><div class="num" id="cur-left">–</div></div>
+  <div class="tile"><div class="label">This hour · total</div><div class="num" id="cur-total">–</div></div>
+  <div class="tile"><div class="label">Today · total</div><div class="num" id="today-total">–</div></div>
+</section>
+
+<section class="card live">
+  <img class="stream" src="/live.mjpg" alt="Counting area: road outlined in red, vehicles boxed in green">
+  <p class="muted small">Counting area. Road outlined in red; vehicles being tracked are boxed in green.</p>
+</section>
+
+<section class="card">
+  <div class="card-head">
+    <h2>Today by hour</h2>
+  </div>
+  <table class="counts">
+    <thead><tr><th>Period</th><th>To {{ right_name }}</th><th>To {{ left_name }}</th><th>Total</th></tr></thead>
+    <tbody id="rows"><tr><td colspan="4" class="muted">No counts yet today.</td></tr></tbody>
+  </table>
+</section>
+
+<section class="card">
+  <h2>Download</h2>
+  <form class="download" action="/download.csv" method="get">
+    <label>From <input type="date" name="start" id="start"></label>
+    <label>To <input type="date" name="end" id="end"></label>
+    <button type="submit">Download CSV</button>
+    <a class="muted" href="/download.csv">all data</a>
+  </form>
+  <p class="muted small">One row per hour: <code>period, to_reading_road, to_basingbourne_park, total</code>. Period is <code>yymmdd-hhmm-hhmm</code>. Leave a date blank for no limit.</p>
+</section>
+
+<script>
+const $ = id => document.getElementById(id);
+const today = new Date().toLocaleDateString("en-CA");  // local YYYY-MM-DD
+$("start").value = today; $("end").value = today;
+const STATES = {running: "ok", starting: "warn", "no stream": "err", error: "err", off: "warn"};
+
+async function refresh() {
+  try {
+    const s = await (await fetch("/api/status")).json();
+    const c = s.counter;
+    $("dot").className = "dot " + (STATES[c.state] || "warn");
+    $("state").textContent = c.state + (c.detail ? " — " + c.detail : "") + (c.gpu ? " · " + c.gpu : "") + (c.fps ? " · " + c.fps + " fps" : "");
+    $("last").textContent = c.last_vehicle ? " · last vehicle " + c.last_vehicle.time + " towards " + c.last_vehicle.towards : "";
+    const cur = s.current || {to_reading_road: 0, to_basingbourne_park: 0, total: 0};
+    $("cur-right").textContent = cur.to_reading_road;
+    $("cur-left").textContent = cur.to_basingbourne_park;
+    $("cur-total").textContent = cur.total;
+    $("today-total").textContent = s.today_total;
+    if (s.today.length) {
+      $("rows").innerHTML = s.today.slice().reverse().map(r =>
+        `<tr><td>${r.period}</td><td>${r.to_reading_road}</td><td>${r.to_basingbourne_park}</td><td><b>${r.total}</b></td></tr>`).join("");
+    }
+  } catch (e) {
+    $("dot").className = "dot err"; $("state").textContent = "can't reach the counter";
+  }
+}
+refresh();
+setInterval(refresh, 3000);
+</script>
+{% endblock %}
