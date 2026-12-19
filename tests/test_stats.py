@@ -61,3 +61,13 @@ def test_parse():
     assert stats.parse_month("2027-02") == date(2027, 2, 1)
     with pytest.raises(ValueError):
         stats.parse_day("18/12/2026")
+
+
+def test_month_marks_weekends_and_bank_holidays(store):
+    m = stats.month(store, date(2026, 12, 1))
+    off = m["offday"]
+    assert off[4] and off[5]          # Sat 5, Sun 6 December
+    assert not off[0]                 # Tue 1 December
+    assert off[24] and off[27]        # Christmas Day (Fri), Boxing Day observed (Mon 28)
+    assert "Christmas Day" in m["tips"][24]
+    assert stats.bank_holidays(2027)[date(2027, 3, 29)] == "Easter Monday"

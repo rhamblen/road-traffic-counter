@@ -25,9 +25,15 @@
   </div>
   <p class="chart-sum"><span class="chart-title muted"></span> <span class="chart-total"></span></p>
   <div class="legend" aria-label="Key">
+    {% if kind != "month" %}{# the month's weekday / weekend keys stand for the bars #}
     <span class="key series-key"><svg width="14" height="14" aria-hidden="true"><rect x="2" y="1" width="10" height="13" rx="2" fill="#338ced"/></svg>Total</span>
+    {% endif %}
     <span class="key series-key"><svg width="30" height="14" aria-hidden="true"><path d="M2 7H28" stroke="#eb6263" stroke-width="2"/><circle cx="15" cy="7" r="4" fill="#eb6263"/></svg>To {{ right_name }}</span>
     <span class="key series-key"><svg width="30" height="14" aria-hidden="true"><path d="M2 7H28" stroke="#0aac23" stroke-width="2"/><circle cx="15" cy="7" r="4" fill="#0aac23"/></svg>To {{ left_name }}</span>
+    {% if kind == "month" %}
+    <span class="key day-key"><svg width="14" height="14" aria-hidden="true"><rect x="2" y="1" width="10" height="13" rx="2" fill="#338ced"/></svg>Weekday</span>
+    <span class="key day-key" data-off="1"><svg width="14" height="14" aria-hidden="true"><rect x="2" y="1" width="10" height="13" rx="2" fill="#8fc0f5"/></svg>Weekend / bank holiday</span>
+    {% endif %}
     {% if kind == "week" %}
     <span class="key time-key"><svg width="10" height="14" aria-hidden="true"><path d="M5 0V14" stroke="#9aa3af" stroke-opacity="0.6"/></svg>Midnight</span>
     <span class="key time-key"><svg width="10" height="14" aria-hidden="true"><path d="M5 0V14" stroke="#9aa3af" stroke-opacity="0.5" stroke-dasharray="2 4"/></svg>Midday</span>

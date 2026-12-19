@@ -47,6 +47,10 @@ All notable changes to this project are documented here. The format follows
   - With **Total** selected, a line per direction is drawn over the bars — red for Reading
     Road, green for Basingbourne Park — with a key, and the tooltip lists all three counts.
     Choosing one direction shows its bars in the same colour.
+  - The monthly chart shades **weekends and bank holidays** in a lighter version of the
+    bar colour, with both shades in the key and the holiday's name in the tooltip.
+    England's bank holidays come from the `holidays` package (offline; one-off holidays
+    arrive with package updates, so with a rebuild).
   - The weekly chart marks **midnight** (solid line between days) and **midday** (dotted
     line within each day), with both in the key.
 

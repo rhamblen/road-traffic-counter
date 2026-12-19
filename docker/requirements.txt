@@ -4,3 +4,5 @@ jinja2>=3.1,<4
 ultralytics>=8.3,<9
 lap>=0.5
 opencv-python-headless>=4.10
+# England bank holidays for the monthly chart (offline)
+holidays>=0.60,<1

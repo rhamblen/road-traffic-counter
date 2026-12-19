@@ -10,11 +10,19 @@ from __future__ import annotations
 import calendar
 from datetime import date, datetime, timedelta
 
+import holidays
+
 from .store import LEFT, RIGHT, Store
 
 KEYS = ("total", RIGHT, LEFT)
 BLOCK_HOURS = 6  # the weekly chart's segments: 00–06, 06–12, 12–18, 18–24
 DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+
+
+def bank_holidays(year: int) -> dict[date, str]:
+    """England's bank holidays (the counter is in Reading), worked out offline. One-off
+    holidays arrive with updates to the holidays package."""
+    return dict(holidays.country_holidays("GB", subdiv="ENG", years=year))
 
 
 def parse_day(value: str | None) -> date:
@@ -90,12 +98,16 @@ def month(store: Store, first: date) -> dict:
     n = calendar.monthrange(first.year, first.month)[1]
     last = first.replace(day=n)
     hours = _hours(store, first, last)
-    buckets, labels, tips = [], [], []
+    bank = bank_holidays(first.year)
+    buckets, labels, tips, offdays = [], [], [], []
     for i in range(n):
         day_ = first + timedelta(days=i)
         buckets.append(_bucket([hours[(day_, h)] for h in range(24) if (day_, h) in hours]))
         labels.append(str(day_.day))
-        tips.append(f"{DAYS[day_.weekday()]} {day_:%d %B}")
+        name = bank.get(day_)
+        tips.append(f"{DAYS[day_.weekday()]} {day_:%d %B}" + (f" · {name}" if name else ""))
+        # Weekends and bank holidays are shaded differently on the chart
+        offdays.append(day_.weekday() >= 5 or name is not None)
     prev = (first - timedelta(days=1)).replace(day=1)
     nxt = last + timedelta(days=1)
     return {
@@ -105,5 +117,6 @@ def month(store: Store, first: date) -> dict:
         "next": f"{nxt:%Y-%m}",
         "labels": labels,
         "tips": tips,
+        "offday": offdays,
         "series": _series(buckets),
     }

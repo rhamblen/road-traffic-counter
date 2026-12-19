@@ -57,7 +57,7 @@
   Reading Road / To Basingbourne Park and previous / next / current navigation:
   - **Daily** — vehicles per hour (24 bars).
   - **Weekly** — Monday to Sunday in 6-hour blocks (00–06, 06–12, 12–18, 18–24: 28 bars).
-  - **Monthly** — vehicles per day.
+  - **Monthly** — vehicles per day; weekends and England bank holidays in a lighter shade.
 
   Built from the hourly table (`app/stats.py`, `GET /api/stats/{day,week,month}`); charts
   are plain SVG drawn in `static/app.js` (no chart library). Hours the counter wasn't

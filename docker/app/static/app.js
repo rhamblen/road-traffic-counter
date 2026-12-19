@@ -59,6 +59,12 @@ const SERIES_COLOUR = {
   to_reading_road: "#eb6263",
   to_basingbourne_park: "#0aac23",
 };
+// Monthly chart: weekends and bank holidays in a lighter shade of the same colour
+const OFFDAY_COLOUR = {
+  total: "#8fc0f5",
+  to_reading_road: "#f4a9a9",
+  to_basingbourne_park: "#78d186",
+};
 const SURFACE = "#1d2027"; // card background: the ring that separates overlapping marks
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -151,7 +157,8 @@ function drawBars(box, data, key, names) {
     if (v !== null && v > 0) {
       const h = Math.max(1, (v / top) * ph), x = cx - bw / 2, y = T + ph - h, r = Math.min(4, bw / 2, h);
       // Rounded data end, square at the baseline
-      svg.append(svgEl("path", { fill: colour,
+      const fill = data.offday && data.offday[i] ? OFFDAY_COLOUR[key] : colour;
+      svg.append(svgEl("path", { fill,
         d: `M${x},${T + ph} V${y + r} Q${x},${y} ${x + r},${y} H${x + bw - r} Q${x + bw},${y} ${x + bw},${y + r} V${T + ph} Z` }));
     }
     xs.push(cx);
@@ -195,7 +202,11 @@ function initChart(card) {
     if (!data) return;
     drawBars(card.querySelector(".chart"), data, key, names);
     legend.querySelectorAll(".series-key").forEach((k) => { k.hidden = key !== "total"; });
-    legend.hidden = key !== "total" && !legend.querySelector(".time-key");
+    // Monthly: weekday / weekend swatches in the chosen series' two shades
+    legend.querySelectorAll(".day-key").forEach((k) => {
+      k.querySelector("rect").setAttribute("fill", (k.dataset.off ? OFFDAY_COLOUR : SERIES_COLOUR)[key]);
+    });
+    legend.hidden = key !== "total" && !legend.querySelector(".time-key, .day-key");
     const vals = data.series[key].filter((v) => v !== null);
     card.querySelector(".chart-title").textContent = data.title;
     card.querySelector(".chart-total").textContent = vals.length
