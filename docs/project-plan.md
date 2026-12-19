@@ -38,6 +38,8 @@
     classes car / bus / truck.
   - Tracker rules: wheels touch the road polygon; seen in ≥ 3 frames; moved ≥ 60 px;
     direction from the box edges, skipping an edge cut off at the side of the area.
+  - Night: when the picture goes black and white (infrared), follow headlights in the road
+    box plus a band above it instead of YOLO (ADR 0005).
   - Hourly SQLite table `period, to_reading_road, to_basingbourne_park, total`; quiet
     hours get zeros.
   - Live page (this hour's counts, today's total, counting area, today by hour), API and
@@ -84,4 +86,4 @@ Chosen once Phase 1 has run for a week or two.
 | br0 static IP | UR1 app block, value in the server's `.env` | Before Compose Up |
 | ~~MAC~~ | Decided: `02:<server>:<GPUs>:<name>` scheme (ADR 0003; value in the server's `.env`) | done |
 | ~~Which GPU~~ | Decided: the RTX 3090 (shared with ollama-3090; YOLO needs ~1 GB); the RTX PRO 4000 if memory gets tight | done |
-| Night accuracy | Headlights and the lit part of a car are enough for YOLO on the first evening test | Manual check of a full evening and a wet night |
+| Night accuracy | Decided: follow headlights at night (ADR 0005); 12 of 12 on a wet evening with street lights | Check after midnight (street lights off), a dry night, and the switch back each morning |

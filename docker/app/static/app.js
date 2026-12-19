@@ -25,7 +25,7 @@ function initLive() {
       const s = await (await fetch("/api/status")).json();
       const c = s.counter;
       $("dot").className = "dot " + (STATES[c.state] || "warn");
-      $("state").textContent = c.state + (c.detail ? " — " + c.detail : "") + (c.gpu ? " · " + c.gpu : "") + (c.fps ? " · " + c.fps + " fps" : "");
+      $("state").textContent = c.state + (c.detail ? " — " + c.detail : "") + (c.mode ? " · " + c.mode + " counting" : "") + (c.gpu ? " · " + c.gpu : "") + (c.fps ? " · " + c.fps + " fps" : "");
       $("last").textContent = c.last_vehicle ? " · last vehicle " + c.last_vehicle.time + " towards " + c.last_vehicle.towards : "";
       const cur = s.current || {to_reading_road: 0, to_basingbourne_park: 0, total: 0};
       $("cur-right").textContent = cur.to_reading_road;

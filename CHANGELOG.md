@@ -22,6 +22,15 @@ All notable changes to this project are documented here. The format follows
     is remembered for 2 minutes, so the same car picked up again under a new track (after
     traffic passes in front of it) is parked from the start. The live view shows parked
     vehicles in grey, labelled "parked".
+  - **Night counting by headlights** (`app/night.py`, ADR 0005). When the camera's picture
+    is black and white (infrared) for 10 s, YOLO is switched off and the counter follows
+    headlights instead: bright, moving lights in the road box plus a band 50 px above it
+    (`TC_NIGHT_UP`), where headlights sit. A light that moves ≥ 60 px across is a vehicle;
+    a car's headlights and their reflections on a wet road, moving together, count once.
+    Colour back for 10 s switches to YOLO again. On a wet evening's 4-minute recording,
+    YOLO counted 3 of 12 vehicles; the headlight counter gets all 12. The live view draws
+    the raised outline and circles the lights in yellow, with "night" in the corner; the
+    status line and `/health` say `day` or `night`.
   - The page asks for its script and styles by build (`?v=<commit>`), so a browser no
     longer keeps showing an old version after an update (the Stats lines were missing
     until a hard refresh).

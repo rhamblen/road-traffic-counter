@@ -1,6 +1,9 @@
-"""Background thread: camera stream -> YOLO -> tracker -> hourly table.
+"""Background thread: camera stream -> YOLO (day) or headlights (night) -> hourly table.
 
-It also keeps the latest annotated picture of the counting area for the live page.
+By day YOLO finds vehicles and tracking.Tracker counts them. When the camera switches to
+infrared (a black-and-white picture), night.py follows headlights instead, because YOLO
+can't see a car's shape in the dark. It also keeps the latest annotated picture of the
+counting area for the live page.
 """
 
 from __future__ import annotations
@@ -13,6 +16,7 @@ from datetime import datetime
 
 from .config import Settings
 from .store import LEFT, RIGHT, Store, period_of
+from .night import LightFinder, LightTracker, ModeSwitch, is_infrared
 from .tracking import Tracker
 
 log = logging.getLogger("counter")
@@ -31,6 +35,7 @@ class Counter:
         self.fps = 0.0
         self.last_vehicle: dict | None = None
         self.gpu = ""
+        self.mode = "day"
         self._jpeg: bytes | None = None
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -54,6 +59,7 @@ class Counter:
             "detail": self.detail,
             "fps": round(self.fps, 1),
             "gpu": self.gpu,
+            "mode": self.mode,
             "last_vehicle": self.last_vehicle,
         }
 
@@ -93,6 +99,10 @@ class Counter:
         tracker = Tracker(self.s.crop, self.s.road)
         x0, y0, x1, y1 = self.s.crop
         road = np.array(self.s.road, np.int32)
+        switch = ModeSwitch()
+        finder = LightFinder(self.s.crop, self.s.road, self.s.night_up)
+        lights = LightTracker()
+        zone = np.array(finder.zone, np.int32)
 
         cap = self._open(cv2)
         n, current, t_fps, n_fps = 0, None, time.time(), 0
@@ -112,25 +122,48 @@ class Counter:
                 self.store.ensure(period)  # quiet hours still get a row of zeros
                 current = period
 
-            res = model.track(frame[y0:y1, x0:x1], persist=True, imgsz=640, conf=MIN_CONF,
-                              classes=list(VEHICLES), tracker="bytetrack.yaml", verbose=False)[0]
-            dets = []
-            if res.boxes.id is not None:
-                for box, tid in zip(res.boxes.xyxy.cpu().numpy(), res.boxes.id.int().tolist()):
-                    bx1, by1, bx2, by2 = (float(v) for v in box)
-                    dets.append((tid, bx1 + x0, by1 + y0, bx2 + x0, by2 + y0))
+            area = frame[y0:y1, x0:x1]
+            was = self.mode
+            self.mode = switch.update(now, is_infrared(area))
+            finished: list[tuple[float, int]] = []
+            if self.mode != was:
+                log.info("switching to %s counting", self.mode)
+                if self.mode == "night":
+                    finder.reset()
+                else:
+                    finished += lights.flush(now)
 
-            for first_seen, sign in tracker.update(now, dets):
+            dets = []
+            if self.mode == "night":
+                finished += lights.update(now, finder.find(area))
+            else:
+                res = model.track(area, persist=True, imgsz=640, conf=MIN_CONF,
+                                  classes=list(VEHICLES), tracker="bytetrack.yaml", verbose=False)[0]
+                if res.boxes.id is not None:
+                    for box, tid in zip(res.boxes.xyxy.cpu().numpy(), res.boxes.id.int().tolist()):
+                        bx1, by1, bx2, by2 = (float(v) for v in box)
+                        dets.append((tid, bx1 + x0, by1 + y0, bx2 + x0, by2 + y0))
+            # Day tracks still open at dusk close by timeout, so always update the tracker
+            finished += tracker.update(now, dets)
+
+            for first_seen, sign in finished:
                 direction = RIGHT if sign > 0 else LEFT
                 when = datetime.fromtimestamp(first_seen)
                 self.store.add(period_of(when), direction)
                 name = self.s.right_name if sign > 0 else self.s.left_name
                 self.last_vehicle = {"time": when.strftime("%H:%M:%S"), "towards": name}
-                log.info("vehicle towards %s", name)
+                log.info("vehicle towards %s (%s)", name, self.mode)
 
-            # Live picture of the counting area: road outline + current detections
-            view = frame[y0:y1, x0:x1].copy()
-            cv2.polylines(view, [road - (x0, y0)], True, (0, 0, 255), 2)
+            # Live picture of the counting area: counting outline + current detections
+            view = area.copy()
+            if self.mode == "night":
+                cv2.polylines(view, [zone - (x0, y0)], True, (0, 0, 255), 2)
+                for lx, ly in lights.current():
+                    cv2.circle(view, (int(lx - x0), int(ly - y0)), 7, (0, 255, 255), 2)
+                cv2.putText(view, "night", (view.shape[1] - 52, view.shape[0] - 8),
+                            cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 255), 1, cv2.LINE_AA)
+            else:
+                cv2.polylines(view, [road - (x0, y0)], True, (0, 0, 255), 2)
             parked = tracker.parked_ids()
             for tid, bx1, by1, bx2, by2 in dets:
                 p1, p2 = (int(bx1 - x0), int(by1 - y0)), (int(bx2 - x0), int(by2 - y0))

@@ -13,11 +13,12 @@
 </section>
 
 <section class="card live">
-  <img class="stream" src="/live.mjpg" alt="Counting area: road outlined in red, vehicles boxed in green, parked vehicles in grey">
+  <img class="stream" src="/live.mjpg" alt="Counting area: road outlined in red, vehicles boxed in green, parked vehicles in grey; at night, headlights circled in yellow">
   <div class="legend box-key" aria-label="Key to the picture">
-    <span class="key"><svg width="22" height="14" aria-hidden="true"><path d="M2 12L8 2H20L14 12Z" fill="none" stroke="#ff0000" stroke-width="2"/></svg>Road — a vehicle counts only if its wheels touch this</span>
+    <span class="key"><svg width="22" height="14" aria-hidden="true"><path d="M2 12L8 2H20L14 12Z" fill="none" stroke="#ff0000" stroke-width="2"/></svg>Road — a vehicle counts only if its wheels touch this. At night it reaches higher, to take in the headlights</span>
     <span class="key"><svg width="22" height="14" aria-hidden="true"><rect x="2" y="2" width="18" height="10" fill="none" stroke="#00ff00" stroke-width="2"/></svg>Vehicle being tracked — counted when it leaves, if it was on the road and moved along it</span>
     <span class="key"><svg width="22" height="14" aria-hidden="true"><rect x="2" y="2" width="18" height="10" fill="none" stroke="#a0a0a0" stroke-width="1"/></svg>Parked — still for 10 s, never counted</span>
+    <span class="key"><svg width="22" height="14" aria-hidden="true"><circle cx="11" cy="7" r="5" fill="none" stroke="#ffff00" stroke-width="2"/></svg>Night (black-and-white picture) — headlights being followed; counted when they've moved along the road</span>
   </div>
 </section>
 

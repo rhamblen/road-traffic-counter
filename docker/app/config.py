@@ -43,6 +43,9 @@ class Settings:
     # A vehicle counts only if its wheels (box bottom-centre) touch the road polygon.
     crop: tuple[int, int, int, int]
     road: list[tuple[int, int]]
+    # Night (infrared picture): headlights are followed in the road polygon plus a band
+    # this many px above it, because headlights sit higher than wheels.
+    night_up: int
     # Names for the two directions: vehicles moving left-to-right / right-to-left in the picture
     right_name: str
     left_name: str
@@ -67,6 +70,7 @@ def load() -> Settings:
         model=_env("YOLO_MODEL", "/srv/models/yolo11m.pt"),
         crop=tuple(_json("TC_CROP", DEFAULT_CROP)),
         road=[tuple(p) for p in _json("TC_ROAD", DEFAULT_ROAD)],
+        night_up=int(_env("TC_NIGHT_UP", "50")),
         right_name=_env("TC_RIGHT_NAME", "Reading Road"),
         left_name=_env("TC_LEFT_NAME", "Basingbourne Park"),
         app_build=_env("APP_BUILD")[:7],

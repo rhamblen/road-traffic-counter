@@ -42,6 +42,8 @@ services:
       # Optional: a different counting area (JSON, 1280x720 frame coordinates)
       TC_CROP: ${TC_CROP:-}
       TC_ROAD: ${TC_ROAD:-}
+      # Optional: px above the road the night (headlight) zone reaches; default 50
+      TC_NIGHT_UP: ${TC_NIGHT_UP:-}
       TZ: ${TZ:-Europe/London}
     volumes:
       - ${DATA_DIR:-/mnt/user/appdata/road-traffic-counter/data}:/data

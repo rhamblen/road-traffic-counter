@@ -30,12 +30,12 @@ rhamblen. Public repo.
 
 | Thing | Where |
 |---|---|
-| App code | `docker/app/` (FastAPI). Entry `app.main:app`, port 8080. `counter.py` thread (OpenCV → YOLO `model.track`, ByteTrack, classes 2/5/7, conf 0.30, every 2nd frame) → `tracking.py` rules (on road, ≥3 frames, ≥60 px, never still for 10 s — parked spots remembered 2 min) → `store.py` SQLite; `health.py` |
+| App code | `docker/app/` (FastAPI). Entry `app.main:app`, port 8080. `counter.py` thread (OpenCV → YOLO `model.track`, ByteTrack, classes 2/5/7, conf 0.30, every 2nd frame) → `tracking.py` rules (on road, ≥3 frames, ≥60 px, never still for 10 s — parked spots remembered 2 min) → `store.py` SQLite; `health.py`. Night (picture black and white for 10 s): `night.py` instead of YOLO — bright new lights (MOG2 background) in the road polygon + 50 px band above (`TC_NIGHT_UP`), followed by x, ≥ 60 px in ≥ 4 frames, overlapping same-direction lights = one vehicle (ADR 0005) |
 | Pages | `/` Live, `/stats` Stats (three SVG bar charts drawn in `static/app.js`). Plain JS (no framework, no chart library, no build) |
 | API | `GET /api/status`, `GET /api/hours?start=&end=`, `GET /download.csv?start=&end=` (YYYY-MM-DD), `GET /api/stats/day?date=`, `/api/stats/week?date=` (week from Monday, 6-hour blocks), `/api/stats/month?month=YYYY-MM` (`app/stats.py`; unrecorded buckets are `null`; month has `offday` = weekend or England bank holiday from the `holidays` package), `GET /live.mjpg`, `GET /live.jpg`, `GET /health` |
 | Data | `/data/counts.db`, table `hours` (`period` PK, `to_reading_road`, `to_basingbourne_park`, `total`) |
 | Version | `docker/app/__init__.py` `__version__` (footer); `tests/test_version.py` checks CHANGELOG |
-| Settings | env vars, read in `docker/app/config.py`: `RTSP_URL`, `TC_DATA_DIR` (/data), `YOLO_MODEL`, `TC_CROP`, `TC_ROAD`, `TC_RIGHT_NAME`, `TC_LEFT_NAME`, `TC_AUTOSTART`, `APP_BUILD` |
+| Settings | env vars, read in `docker/app/config.py`: `RTSP_URL`, `TC_DATA_DIR` (/data), `YOLO_MODEL`, `TC_CROP`, `TC_ROAD`, `TC_NIGHT_UP` (50), `TC_RIGHT_NAME`, `TC_LEFT_NAME`, `TC_AUTOSTART`, `APP_BUILD` |
 | Image | `ghcr.io/rhamblen/road-traffic-counter` (`:latest`, `:sha-xxxxxxx`, `:X.Y.Z`); model baked in at `/srv/models/yolo11m.pt` |
 | CI | `.github/workflows/docker-publish.yml`: pytest → build → smoke test → push (amd64) |
 | Server stack | UR1, Compose Manager project `road-traffic-counter`, folder `/mnt/user/appdata/road-traffic-counter/` (compose + .env + data/) |

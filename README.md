@@ -12,7 +12,7 @@ the drive are never counted.
 | Phase | Feature | Status |
 |---|---|---|
 | 0 | Repo, CI-published image, `/health`, deployed on UR1 | ◐ |
-| 1 | YOLO on the GPU counts vehicles on the road by direction into an hourly table; live page with this hour's counts, the counting area and today's table; CSV download by date range | ◐ |
+| 1 | YOLO on the GPU counts vehicles on the road by direction into an hourly table (headlights followed at night); live page with this hour's counts, the counting area and today's table; CSV download by date range | ◐ |
 | 2 | Stats tab: daily (by hour), weekly (6-hour blocks, Monday–Sunday) and monthly (by day) bar charts, total or either direction | ◐ |
 | 3 | Optional: accuracy check page, Home Assistant sensors | ☐ |
 

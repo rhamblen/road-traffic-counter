@@ -37,6 +37,7 @@ container's memory; it is never saved.
 | Plain RTSP (7447) | RTSPS (7441) | OpenCV's ffmpeg can't do SRTP; the plain stream stays on the LAN |
 | Detector area larger than the road | Detect on the road only | Whole vehicles fit in the area; counting uses only the wheels' position, which is what separates road from pavement |
 | Parked = still for 10 s, never counted | Count anything that eventually moves | A car parked opposite or on a drive can jump or swap track ids when traffic passes in front; the owner chose to exclude anything static for 10 s, so a car that waits that long and drives off isn't counted either |
+| Headlights at night, not YOLO | YOLO at a lower confidence | In infrared the road is barely lit and a car is just headlights; YOLO found 3–4 of 12 at any confidence. Lights can't tell a car from a lit bicycle, which the owner accepted (ADR 0005) |
 | Direction from box edges | Box centre | A car half hidden by the hedge or cut off at the side changes box size; edges at the side of the area are skipped |
 | Hourly table only | Per-vehicle log with pictures | It's what was asked for; nothing personal is stored (ADR 0004) |
 | PyTorch + CUDA in the image | ONNX Runtime | Several GB bigger, but no export step; one container |
