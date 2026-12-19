@@ -50,13 +50,16 @@ document.addEventListener("DOMContentLoaded", () => {
 
 // ---------------------------------------------------------------------------
 // Stats page: three bar charts (day by hour, week by 6-hour block, month by day).
-// One series at a time (total or one direction), so no legend; colour follows the series.
+// Total shows bars plus a line per direction; a direction on its own shows just its bars.
+// Colour follows the series everywhere: blue total, red Reading Road, green Basingbourne
+// Park (the owner's choice).
 
-const SERIES_COLOUR = {          // dataviz palette, dark-surface steps, fixed order
-  total: "#338ced",              // slot 1 blue
-  to_reading_road: "#e76624",    // slot 2 orange
-  to_basingbourne_park: "#00a888", // slot 3 aqua
+const SERIES_COLOUR = {
+  total: "#338ced",
+  to_reading_road: "#eb6263",
+  to_basingbourne_park: "#0aac23",
 };
+const SURFACE = "#1d2027"; // card background: the ring that separates overlapping marks
 const SVG_NS = "http://www.w3.org/2000/svg";
 
 function svgEl(name, attrs, text) {
@@ -89,7 +92,27 @@ function showTip(text, x, y) {
 
 function hideTip() { $("tip").hidden = true; }
 
-function drawBars(box, data, key) {
+function drawLine(svg, xs, vals, yOf, k) {
+  const colour = SERIES_COLOUR[k];
+  // Break the line at gaps (periods not recorded)
+  let runs = [], run = [];
+  vals.forEach((v, i) => {
+    if (v === null) { if (run.length) runs.push(run); run = []; }
+    else run.push([xs[i], yOf(v)]);
+  });
+  if (run.length) runs.push(run);
+  for (const r of runs) {
+    const d = r.map(([x, y], j) => `${j ? "L" : "M"}${x},${y}`).join(" ");
+    svg.append(svgEl("path", { d, fill: "none", stroke: SURFACE, "stroke-width": 6, "stroke-linejoin": "round" }));
+    svg.append(svgEl("path", { d, fill: "none", stroke: colour, "stroke-width": 2,
+      "stroke-linejoin": "round", "stroke-linecap": "round" }));
+  }
+  for (const r of runs) for (const [x, y] of r) {
+    svg.append(svgEl("circle", { cx: x, cy: y, r: 4, fill: colour, stroke: SURFACE, "stroke-width": 2 }));
+  }
+}
+
+function drawBars(box, data, key, names) {
   const vals = data.series[key];
   const n = vals.length;
   const W = 900, H = 260, L = 40, R = 8, T = 10, B = 26;
@@ -104,15 +127,19 @@ function drawBars(box, data, key) {
     svg.append(svgEl("line", { x1: L, x2: W - R, y1: y, y2: y, class: i ? "grid" : "base" }));
     svg.append(svgEl("text", { x: L - 6, y: y + 4, class: "ytick" }, v));
   }
-  // Group dividers (the weekly chart's days): before each labelled bar after the first
+  // Weekly chart: a midnight line between days and a lighter midday line within each day,
+  // each with a tick below the axis
   if (data.group) {
-    for (let i = data.group; i < n; i += data.group) {
+    for (let i = 1; i < n; i++) {
+      const cls = i % data.group === 0 ? "midnight" : data.mid && i % data.group === data.mid ? "midday" : "";
+      if (!cls) continue;
       const x = L + (pw / n) * i;
-      svg.append(svgEl("line", { x1: x, x2: x, y1: T, y2: T + ph, class: "divider" }));
+      svg.append(svgEl("line", { x1: x, x2: x, y1: T, y2: T + ph + (cls === "midnight" ? 6 : 4), class: cls }));
     }
   }
 
-  const slot = pw / n, bw = Math.min(24, Math.max(2, slot - 2));
+  const slot = pw / n, bw = Math.min(24, Math.max(2, slot - 2)), xs = [], hits = [];
+  const yOf = (v) => T + ph - (v / top) * ph;
   const colour = SERIES_COLOUR[key];
   vals.forEach((v, i) => {
     const cx = L + slot * i + slot / 2;
@@ -127,6 +154,7 @@ function drawBars(box, data, key) {
       svg.append(svgEl("path", { fill: colour,
         d: `M${x},${T + ph} V${y + r} Q${x},${y} ${x + r},${y} H${x + bw - r} Q${x + bw},${y} ${x + bw},${y + r} V${T + ph} Z` }));
     }
+    xs.push(cx);
     // Hit target: the whole column, bigger than the bar
     const hit = svgEl("rect", { x: L + slot * i, y: T, width: slot, height: ph, class: "hit", tabindex: 0,
       "aria-label": `${data.tips[i]}: ${v === null ? "no data" : v}` });
@@ -134,15 +162,23 @@ function drawBars(box, data, key) {
       // Above the bar's top (or the baseline for an empty slot)
       const r = hit.getBoundingClientRect(), scale = r.height / ph;
       const barTop = v ? ph - (v / top) * ph : ph;
-      showTip(`${data.tips[i]} · ${v === null ? "no data" : vehicles(v)}`,
-        r.left + r.width / 2, r.top + barTop * scale);
+      let text = `${data.tips[i]} · ${v === null ? "no data" : vehicles(v)}`;
+      if (key === "total" && v !== null) {
+        text += `\n${names.to_reading_road}: ${data.series.to_reading_road[i]}` +
+                `\n${names.to_basingbourne_park}: ${data.series.to_basingbourne_park[i]}`;
+      }
+      showTip(text, r.left + r.width / 2, r.top + barTop * scale);
     };
     hit.addEventListener("mouseenter", say);
     hit.addEventListener("focus", say);
     hit.addEventListener("mouseleave", hideTip);
     hit.addEventListener("blur", hideTip);
-    svg.append(hit);
+    hits.push(hit);
   });
+  if (key === "total") {
+    for (const k of ["to_reading_road", "to_basingbourne_park"]) drawLine(svg, xs, data.series[k], yOf, k);
+  }
+  hits.forEach((h) => svg.append(h)); // on top, so hover works over the lines too
   box.replaceChildren(svg);
 }
 
@@ -151,10 +187,15 @@ function initChart(card) {
   const input = card.querySelector("input");
   const param = kind === "month" ? "month" : "date";
   let data = null, key = "total";
+  const names = {};
+  card.querySelectorAll(".seg button").forEach((b) => { names[b.dataset.key] = b.textContent.trim(); });
+  const legend = card.querySelector(".legend");
 
   function render() {
     if (!data) return;
-    drawBars(card.querySelector(".chart"), data, key);
+    drawBars(card.querySelector(".chart"), data, key, names);
+    legend.querySelectorAll(".series-key").forEach((k) => { k.hidden = key !== "total"; });
+    legend.hidden = key !== "total" && !legend.querySelector(".time-key");
     const vals = data.series[key].filter((v) => v !== null);
     card.querySelector(".chart-title").textContent = data.title;
     card.querySelector(".chart-total").textContent = vals.length

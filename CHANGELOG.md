@@ -33,7 +33,12 @@ All notable changes to this project are documented here. The format follows
     `GET /api/stats/month?month=YYYY-MM` (`app/stats.py`). Periods the counter wasn't
     running are gaps (`null`), not zeros.
   - Charts are plain SVG (no chart library): whole-number axis, a hover tooltip per bar,
-    keyboard focus, and a table view under each chart. Each direction keeps its own colour.
+    keyboard focus, and a table view under each chart.
+  - With **Total** selected, a line per direction is drawn over the bars — red for Reading
+    Road, green for Basingbourne Park — with a key, and the tooltip lists all three counts.
+    Choosing one direction shows its bars in the same colour.
+  - The weekly chart marks **midnight** (solid line between days) and **midday** (dotted
+    line within each day), with both in the key.
 
 ### Phase 0
 

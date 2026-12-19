@@ -74,7 +74,8 @@ def week(store: Store, d: date) -> dict:
             tips.append(f"{DAYS[i]} {day_:%d %b} {b:02d}:00–{(b + BLOCK_HOURS) % 24:02d}:00")
     return {
         "title": f"Week of Monday {monday:%d %B %Y}",
-        "group": 24 // BLOCK_HOURS,  # bars per day, for the day dividers
+        "group": 24 // BLOCK_HOURS,  # bars per day: a midnight line between days
+        "mid": 12 // BLOCK_HOURS,    # and a midday line before this bar of each day
         "date": f"{monday:%Y-%m-%d}",
         "prev": f"{monday - timedelta(days=7):%Y-%m-%d}",
         "next": f"{monday + timedelta(days=7):%Y-%m-%d}",

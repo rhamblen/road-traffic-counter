@@ -125,16 +125,21 @@ code { background: var(--panel-2); padding: 0.05rem 0.3rem; border-radius: 4px; 
 .chart svg.bars { width: 100%; height: auto; display: block; }
 .bars .grid { stroke: var(--border); stroke-width: 1; }
 .bars .base { stroke: var(--muted); stroke-width: 1; }
-.bars .divider { stroke: var(--border); stroke-width: 1; stroke-dasharray: 3 3; }
+.bars .midnight { stroke: var(--muted); stroke-width: 1; opacity: 0.6; }
+.bars .midday { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 2 4; opacity: 0.5; }
 .bars .ytick { fill: var(--muted); font-size: 12px; text-anchor: end; }
 .bars .xtick { fill: var(--muted); font-size: 12px; text-anchor: middle; }
 .bars .hit { fill: transparent; cursor: default; }
 .bars .hit:hover, .bars .hit:focus { fill: rgba(255, 255, 255, 0.05); outline: none; }
+.legend { display: flex; flex-wrap: wrap; gap: 1rem; margin: 0 0 0.25rem; font-size: 0.85rem; color: var(--text); }
+.legend .key { display: inline-flex; align-items: center; gap: 0.35rem; }
+.legend .key[hidden] { display: none; }
+.legend .time-key { color: var(--muted); }
 .chart-table { margin-top: 0.5rem; }
 .chart-table summary { cursor: pointer; }
 .tip {
   position: absolute; z-index: 10; pointer-events: none;
   background: var(--panel-2); color: var(--text); border: 1px solid var(--border);
-  border-radius: 6px; padding: 0.25rem 0.5rem; font-size: 0.85rem; white-space: nowrap;
+  border-radius: 6px; padding: 0.25rem 0.5rem; font-size: 0.85rem; white-space: pre;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
 }

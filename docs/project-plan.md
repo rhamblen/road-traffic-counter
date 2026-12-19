@@ -62,6 +62,8 @@
   Built from the hourly table (`app/stats.py`, `GET /api/stats/{day,week,month}`); charts
   are plain SVG drawn in `static/app.js` (no chart library). Hours the counter wasn't
   running are gaps, not zeros. Each chart has a hover tooltip and a table view.
+  With Total selected, a red (Reading Road) and green (Basingbourne Park) line per
+  direction is overlaid on the bars.
 - **Prerequisites:** Phase 1 counting.
 - **Why:** the owner asked for daily, weekly and monthly graphs by direction.
 - **Exit criteria:** each chart matches the downloaded CSV for the same period; works on a
