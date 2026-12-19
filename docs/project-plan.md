@@ -6,7 +6,8 @@
 |---|---|---|
 | 0 · Repo, CI, deploy | — | ◐ image published; deploy on UR1 pending |
 | 1 · Counter, live page, download | 0.1.0 | ◐ built and tested locally against the live camera |
-| 2 · Optional extras | 0.2.0+ | ☐ |
+| 2 · Stats page | 0.2.0 | ◐ built and checked locally |
+| 3 · Optional extras | 0.3.0+ | ☐ |
 
 ☐ not started · ◐ in progress · ☑ done
 
@@ -49,10 +50,26 @@
   recording within a few vehicles, in daylight and after dark; the download opens in Excel
   with one row per hour.
 
-## Phase 2 — Optional extras
+## Phase 2 — Stats page
+
+- **Objective:** see the traffic pattern at a glance, not just the hourly table.
+- **What we build:** a **Stats** tab with three bar charts, each with Total (default) / To
+  Reading Road / To Basingbourne Park and previous / next / current navigation:
+  - **Daily** — vehicles per hour (24 bars).
+  - **Weekly** — Monday to Sunday in 6-hour blocks (00–06, 06–12, 12–18, 18–24: 28 bars).
+  - **Monthly** — vehicles per day.
+
+  Built from the hourly table (`app/stats.py`, `GET /api/stats/{day,week,month}`); charts
+  are plain SVG drawn in `static/app.js` (no chart library). Hours the counter wasn't
+  running are gaps, not zeros. Each chart has a hover tooltip and a table view.
+- **Prerequisites:** Phase 1 counting.
+- **Why:** the owner asked for daily, weekly and monthly graphs by direction.
+- **Exit criteria:** each chart matches the downloaded CSV for the same period; works on a
+  phone.
+
+## Phase 3 — Optional extras
 
 - A check page of recent counted vehicles (first/middle/last frames) to spot mistakes.
-- Daily and weekly charts.
 - An optional second check of each counted vehicle by a vision model in Ollama.
 - Counts as Home Assistant sensors.
 

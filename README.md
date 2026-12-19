@@ -13,7 +13,8 @@ the drive are never counted.
 |---|---|---|
 | 0 | Repo, CI-published image, `/health`, deployed on UR1 | ◐ |
 | 1 | YOLO on the GPU counts vehicles on the road by direction into an hourly table; live page with this hour's counts, the counting area and today's table; CSV download by date range | ◐ |
-| 2 | Optional: accuracy check page, daily/weekly charts, Home Assistant sensors | ☐ |
+| 2 | Stats tab: daily (by hour), weekly (6-hour blocks, Monday–Sunday) and monthly (by day) bar charts, total or either direction | ◐ |
+| 3 | Optional: accuracy check page, Home Assistant sensors | ☐ |
 
 The full roadmap is in [docs/project-plan.md](docs/project-plan.md).
 
@@ -23,7 +24,8 @@ The full roadmap is in [docs/project-plan.md](docs/project-plan.md).
 Protect camera ──RTSP──► counter: YOLO11m (GPU) ──► tracker ──► hourly table (SQLite)
                               │                   wheels on the road?        │
                               ▼                   moved? which way?          ▼
-Browser ──► web page: this hour · counting area · today by hour · CSV download
+Browser ──► Live: this hour · counting area · today by hour · CSV download
+            Stats: daily · weekly · monthly bar charts, total or by direction
 ```
 
 - **Vehicles only** — YOLO's car, bus and truck classes; people, pets and bikes are

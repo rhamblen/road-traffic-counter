@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Stats · Road traffic counter{% endblock %}
+{% block content %}
+<h1>Stats</h1>
+<p class="muted">Vehicles counted on the road. Choose the total or one direction; hover a bar for its count. A gap means the counter wasn't running.</p>
+
+{% for kind, heading, input in [
+  ("day", "Daily — by hour", "date"),
+  ("week", "Weekly — 6-hour blocks, Monday to Sunday", "date"),
+  ("month", "Monthly — by day", "month")] %}
+<section class="card chart-card" data-kind="{{ kind }}">
+  <div class="chart-head">
+    <h2>{{ heading }}</h2>
+    <div class="chart-nav">
+      <button type="button" data-go="prev" aria-label="Previous">‹</button>
+      <input type="{{ input }}" aria-label="Choose {{ kind }}">
+      <button type="button" data-go="next" aria-label="Next">›</button>
+      <button type="button" data-go="now">{{ {"day": "Today", "week": "This week", "month": "This month"}[kind] }}</button>
+    </div>
+  </div>
+  <div class="seg" role="radiogroup" aria-label="Direction">
+    <button type="button" role="radio" data-key="total" aria-checked="true">Total</button>
+    <button type="button" role="radio" data-key="to_reading_road" aria-checked="false">To {{ right_name }}</button>
+    <button type="button" role="radio" data-key="to_basingbourne_park" aria-checked="false">To {{ left_name }}</button>
+  </div>
+  <p class="chart-sum"><span class="chart-title muted"></span> <span class="chart-total"></span></p>
+  <div class="chart" aria-live="polite"></div>
+  <details class="chart-table">
+    <summary class="muted">Show as a table</summary>
+    <table class="counts"><thead><tr><th>Period</th><th>To {{ right_name }}</th><th>To {{ left_name }}</th><th>Total</th></tr></thead><tbody></tbody></table>
+  </details>
+</section>
+{% endfor %}
+<div id="tip" class="tip" hidden></div>
+{% endblock %}

@@ -58,3 +58,12 @@ def test_plain_rtsp():
     from app.config import plain_rtsp
     assert plain_rtsp("rtsps://192.168.1.50:7441/abcDEF123?enableSrtp") == "rtsp://192.168.1.50:7447/abcDEF123"
     assert plain_rtsp("rtsp://cam.local:554/live") == "rtsp://cam.local:554/live"
+
+
+def test_stats_page_and_api(client):
+    html = client.get("/stats").text
+    assert "Daily" in html and "Weekly" in html and "Monthly" in html
+    assert len(client.get("/api/stats/day?date=2026-12-18").json()["labels"]) == 24
+    assert len(client.get("/api/stats/week").json()["labels"]) == 28
+    assert client.get("/api/stats/month?month=2027-02").json()["labels"][-1] == "28"
+    assert client.get("/api/stats/day?date=nonsense").status_code == 400

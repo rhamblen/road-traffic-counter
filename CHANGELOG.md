@@ -24,6 +24,17 @@ All notable changes to this project are documented here. The format follows
   - `GET /api/status`, `GET /api/hours`, `GET /download.csv`, `GET /live.mjpg`,
     `GET /live.jpg`. Page script in `static/app.js`.
 
+- **Phase 2 — Stats page.**
+  - New **Stats** tab with three bar charts, each switchable between Total (default), To
+    Reading Road and To Basingbourne Park, with previous / next / current and a date
+    picker: **daily** by hour, **weekly** Monday to Sunday in 6-hour blocks, **monthly**
+    by day.
+  - `GET /api/stats/day?date=YYYY-MM-DD`, `GET /api/stats/week?date=YYYY-MM-DD`,
+    `GET /api/stats/month?month=YYYY-MM` (`app/stats.py`). Periods the counter wasn't
+    running are gaps (`null`), not zeros.
+  - Charts are plain SVG (no chart library): whole-number axis, a hover tooltip per bar,
+    keyboard focus, and a table view under each chart. Each direction keeps its own colour.
+
 ### Phase 0
 
 - Phase 0 skeleton: FastAPI app with `/health` (reports the counter, camera stream, GPU,

@@ -31,8 +31,8 @@ rhamblen. Public repo.
 | Thing | Where |
 |---|---|
 | App code | `docker/app/` (FastAPI). Entry `app.main:app`, port 8080. `counter.py` thread (OpenCV → YOLO `model.track`, ByteTrack, classes 2/5/7, conf 0.30, every 2nd frame) → `tracking.py` rules → `store.py` SQLite; `health.py` |
-| Pages | `/` Live. Plain JS in `static/app.js` (no framework, no build) |
-| API | `GET /api/status`, `GET /api/hours?start=&end=`, `GET /download.csv?start=&end=` (YYYY-MM-DD), `GET /live.mjpg`, `GET /live.jpg`, `GET /health` |
+| Pages | `/` Live, `/stats` Stats (three SVG bar charts drawn in `static/app.js`). Plain JS (no framework, no chart library, no build) |
+| API | `GET /api/status`, `GET /api/hours?start=&end=`, `GET /download.csv?start=&end=` (YYYY-MM-DD), `GET /api/stats/day?date=`, `/api/stats/week?date=` (week from Monday, 6-hour blocks), `/api/stats/month?month=YYYY-MM` (`app/stats.py`; unrecorded buckets are `null`), `GET /live.mjpg`, `GET /live.jpg`, `GET /health` |
 | Data | `/data/counts.db`, table `hours` (`period` PK, `to_reading_road`, `to_basingbourne_park`, `total`) |
 | Version | `docker/app/__init__.py` `__version__` (footer); `tests/test_version.py` checks CHANGELOG |
 | Settings | env vars, read in `docker/app/config.py`: `RTSP_URL`, `TC_DATA_DIR` (/data), `YOLO_MODEL`, `TC_CROP`, `TC_ROAD`, `TC_RIGHT_NAME`, `TC_LEFT_NAME`, `TC_AUTOSTART`, `APP_BUILD` |
@@ -57,7 +57,8 @@ rhamblen. Public repo.
 |---|---|---|
 | 0 Repo, CI, deploy | ◐ | — |
 | 1 Counter, live page, download | ◐ | — |
-| 2 Extras | ☐ | — |
+| 2 Stats page | ◐ | — |
+| 3 Extras | ☐ | — |
 
 ## Gotchas
 

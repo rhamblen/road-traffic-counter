@@ -106,3 +106,35 @@ table.counts th { color: var(--muted); font-weight: 600; font-size: 0.85rem; }
   border-radius: 6px; padding: 0.4rem 0.5rem; color-scheme: dark;
 }
 code { background: var(--panel-2); padding: 0.05rem 0.3rem; border-radius: 4px; }
+
+/* Stats page */
+.chart-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.chart-head h2 { margin: 0; font-size: 1.1rem; }
+.chart-nav { display: flex; align-items: center; gap: 0.35rem; }
+.chart-nav button { padding: 0.3rem 0.7rem; }
+.chart-nav input {
+  background: var(--panel-2); color: var(--text); border: 1px solid var(--border);
+  border-radius: 6px; padding: 0.3rem 0.5rem; font: inherit; color-scheme: dark;
+}
+.seg { display: inline-flex; margin: 0.75rem 0 0.25rem; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.seg button { border: 0; border-radius: 0; padding: 0.35rem 0.8rem; background: transparent; color: var(--muted); }
+.seg button + button { border-left: 1px solid var(--border); }
+.seg button[aria-checked="true"] { background: var(--panel-2); color: var(--text); }
+.chart-sum { margin: 0.25rem 0 0.5rem; }
+.chart-total { font-weight: 600; }
+.chart svg.bars { width: 100%; height: auto; display: block; }
+.bars .grid { stroke: var(--border); stroke-width: 1; }
+.bars .base { stroke: var(--muted); stroke-width: 1; }
+.bars .divider { stroke: var(--border); stroke-width: 1; stroke-dasharray: 3 3; }
+.bars .ytick { fill: var(--muted); font-size: 12px; text-anchor: end; }
+.bars .xtick { fill: var(--muted); font-size: 12px; text-anchor: middle; }
+.bars .hit { fill: transparent; cursor: default; }
+.bars .hit:hover, .bars .hit:focus { fill: rgba(255, 255, 255, 0.05); outline: none; }
+.chart-table { margin-top: 0.5rem; }
+.chart-table summary { cursor: pointer; }
+.tip {
+  position: absolute; z-index: 10; pointer-events: none;
+  background: var(--panel-2); color: var(--text); border: 1px solid var(--border);
+  border-radius: 6px; padding: 0.25rem 0.5rem; font-size: 0.85rem; white-space: nowrap;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+}

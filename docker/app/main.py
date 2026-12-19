@@ -14,7 +14,7 @@ from fastapi.responses import HTMLResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import __version__, config, health as health_check
+from . import __version__, config, health as health_check, stats
 from .counter import Counter
 from .store import Store, day_key, period_of
 
@@ -77,6 +77,33 @@ async def health(request: Request) -> dict:
 @app.get("/", response_class=HTMLResponse)
 async def live(request: Request):
     return templates.TemplateResponse(request, "live.html", {"active": "live"})
+
+
+@app.get("/stats", response_class=HTMLResponse)
+async def stats_page(request: Request):
+    return templates.TemplateResponse(request, "stats.html", {"active": "stats"})
+
+
+def _parse(fn, value: str | None, fmt: str):
+    try:
+        return fn(value)
+    except ValueError:
+        raise HTTPException(400, f"date must be {fmt}") from None
+
+
+@app.get("/api/stats/day")
+async def api_stats_day(request: Request, date: str | None = None) -> dict:
+    return stats.day(request.app.state.store, _parse(stats.parse_day, date, "YYYY-MM-DD"))
+
+
+@app.get("/api/stats/week")
+async def api_stats_week(request: Request, date: str | None = None) -> dict:
+    return stats.week(request.app.state.store, _parse(stats.parse_day, date, "YYYY-MM-DD"))
+
+
+@app.get("/api/stats/month")
+async def api_stats_month(request: Request, month: str | None = None) -> dict:
+    return stats.month(request.app.state.store, _parse(stats.parse_month, month, "YYYY-MM"))
 
 
 @app.get("/api/status")
