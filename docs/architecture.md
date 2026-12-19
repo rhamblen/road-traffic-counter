@@ -36,6 +36,7 @@ container's memory; it is never saved.
 | YOLO11m + ByteTrack on the GPU | A vision LLM in Ollama | A vehicle is in view for about a second; YOLO runs every 2nd frame (15 fps) in ~10 ms and gives boxes to track for direction. An LLM takes seconds per image and gives no positions (ADR 0001) |
 | Plain RTSP (7447) | RTSPS (7441) | OpenCV's ffmpeg can't do SRTP; the plain stream stays on the LAN |
 | Detector area larger than the road | Detect on the road only | Whole vehicles fit in the area; counting uses only the wheels' position, which is what separates road from pavement |
+| Parked = still for 10 s, never counted | Count anything that eventually moves | A car parked opposite or on a drive can jump or swap track ids when traffic passes in front; the owner chose to exclude anything static for 10 s, so a car that waits that long and drives off isn't counted either |
 | Direction from box edges | Box centre | A car half hidden by the hedge or cut off at the side changes box size; edges at the side of the area are skipped |
 | Hourly table only | Per-vehicle log with pictures | It's what was asked for; nothing personal is stored (ADR 0004) |
 | PyTorch + CUDA in the image | ONNX Runtime | Several GB bigger, but no export step; one container |

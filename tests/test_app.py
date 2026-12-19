@@ -67,3 +67,8 @@ def test_stats_page_and_api(client):
     assert len(client.get("/api/stats/week").json()["labels"]) == 28
     assert client.get("/api/stats/month?month=2027-02").json()["labels"][-1] == "28"
     assert client.get("/api/stats/day?date=nonsense").status_code == 400
+
+
+def test_static_files_versioned(client):
+    html = client.get("/").text
+    assert "/static/app.js?v=" in html and "/static/styles.css?v=" in html

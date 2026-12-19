@@ -17,6 +17,16 @@ All notable changes to this project are documented here. The format follows
     touched the road polygon, it was seen in ≥ 3 frames and it moved ≥ 60 px. Parked cars
     and cars on the drive or pavement are left out. Direction comes from the box edges'
     movement, ignoring an edge cut off at the side of the area.
+  - **Parked vehicles are never counted:** a vehicle that stands still (wheels within
+    12 px) for 10 s is marked parked and left out, even if it later drives off. Its spot
+    is remembered for 2 minutes, so the same car picked up again under a new track (after
+    traffic passes in front of it) is parked from the start. The live view shows parked
+    vehicles in grey, labelled "parked".
+  - The page asks for its script and styles by build (`?v=<commit>`), so a browser no
+    longer keeps showing an old version after an update (the Stats lines were missing
+    until a hard refresh).
+  - Live page: a key under the picture for the red road outline, green tracked vehicles
+    and grey parked vehicles, saying what makes a vehicle count.
   - Hourly table in SQLite (`/data/counts.db`): `period` (`yymmdd-hhmm-hhmm`),
     `to_reading_road`, `to_basingbourne_park`, `total`. Quiet hours get a row of zeros.
   - Live page: this hour's three counts and today's total, the counting area with the

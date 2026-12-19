@@ -13,8 +13,12 @@
 </section>
 
 <section class="card live">
-  <img class="stream" src="/live.mjpg" alt="Counting area: road outlined in red, vehicles boxed in green">
-  <p class="muted small">Counting area. Road outlined in red; vehicles being tracked are boxed in green.</p>
+  <img class="stream" src="/live.mjpg" alt="Counting area: road outlined in red, vehicles boxed in green, parked vehicles in grey">
+  <div class="legend box-key" aria-label="Key to the picture">
+    <span class="key"><svg width="22" height="14" aria-hidden="true"><path d="M2 12L8 2H20L14 12Z" fill="none" stroke="#ff0000" stroke-width="2"/></svg>Road — a vehicle counts only if its wheels touch this</span>
+    <span class="key"><svg width="22" height="14" aria-hidden="true"><rect x="2" y="2" width="18" height="10" fill="none" stroke="#00ff00" stroke-width="2"/></svg>Vehicle being tracked — counted when it leaves, if it was on the road and moved along it</span>
+    <span class="key"><svg width="22" height="14" aria-hidden="true"><rect x="2" y="2" width="18" height="10" fill="none" stroke="#a0a0a0" stroke-width="1"/></svg>Parked — still for 10 s, never counted</span>
+  </div>
 </section>
 
 <section class="card">

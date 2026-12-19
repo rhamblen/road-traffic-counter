@@ -30,7 +30,7 @@ rhamblen. Public repo.
 
 | Thing | Where |
 |---|---|
-| App code | `docker/app/` (FastAPI). Entry `app.main:app`, port 8080. `counter.py` thread (OpenCV → YOLO `model.track`, ByteTrack, classes 2/5/7, conf 0.30, every 2nd frame) → `tracking.py` rules → `store.py` SQLite; `health.py` |
+| App code | `docker/app/` (FastAPI). Entry `app.main:app`, port 8080. `counter.py` thread (OpenCV → YOLO `model.track`, ByteTrack, classes 2/5/7, conf 0.30, every 2nd frame) → `tracking.py` rules (on road, ≥3 frames, ≥60 px, never still for 10 s — parked spots remembered 2 min) → `store.py` SQLite; `health.py` |
 | Pages | `/` Live, `/stats` Stats (three SVG bar charts drawn in `static/app.js`). Plain JS (no framework, no chart library, no build) |
 | API | `GET /api/status`, `GET /api/hours?start=&end=`, `GET /download.csv?start=&end=` (YYYY-MM-DD), `GET /api/stats/day?date=`, `/api/stats/week?date=` (week from Monday, 6-hour blocks), `/api/stats/month?month=YYYY-MM` (`app/stats.py`; unrecorded buckets are `null`), `GET /live.mjpg`, `GET /live.jpg`, `GET /health` |
 | Data | `/data/counts.db`, table `hours` (`period` PK, `to_reading_road`, `to_basingbourne_park`, `total`) |

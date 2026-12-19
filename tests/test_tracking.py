@@ -64,3 +64,69 @@ def test_two_cars_at_once():
         got += t.update(now, [(1, *car_at(110 + 15 * i)), (2, *car_at(260 - 15 * i))])
     got += t.update(10, [])
     assert sorted(d for _, d in got) == [-1, 1]
+
+
+# --- parked vehicles (standing still for STATIC_SECONDS) ---------------------------
+
+from app.tracking import STATIC_SECONDS  # noqa: E402
+
+
+def frames_for(seconds, box):
+    return [box] * int(seconds * 15)
+
+
+def test_stopped_over_10s_then_drives_off_not_counted():
+    tr = Tracker(CROP, ROAD)
+    still = frames_for(STATIC_SECONDS + 1, car_at(110))
+    drive = [car_at(x) for x in range(110, 300, 15)]
+    assert run(tr, still + drive) == []
+
+
+def test_short_stop_still_counts():
+    # Waits 5 s (e.g. for a car turning), then carries on: still traffic
+    tr = Tracker(CROP, ROAD)
+    frames = [car_at(x) for x in range(110, 180, 15)] + frames_for(5, car_at(180)) + \
+             [car_at(x) for x in range(180, 300, 15)]
+    got = run(tr, frames)
+    assert len(got) == 1 and got[0][1] == 1
+
+
+def test_small_wobble_counts_as_standing_still():
+    tr = Tracker(CROP, ROAD)
+    wobble = [car_at(200 + (i % 3) * 3) for i in range(int((STATIC_SECONDS + 1) * 15))]
+    t = 0.0
+    for box in wobble:
+        tr.update(t, [(7, *box)])
+        t += 1 / 15
+    assert 7 in tr.parked_ids()
+
+
+def test_parked_car_picked_up_again_with_new_id_not_counted():
+    tr = Tracker(CROP, ROAD)
+    t = 0.0
+    for box in frames_for(STATIC_SECONDS + 1, car_at(200)):
+        tr.update(t, [(1, *box)])
+        t += 1 / 15
+    # Lost for 3 s (a van passes in front), then found again under a new id, and its box
+    # jumps along the road as the detector re-fits it
+    t += 3
+    for x in range(200, 290, 15):
+        tr.update(t, [(2, *car_at(x))])
+        t += 1 / 15
+    assert tr.update(t + 5, []) == []
+
+
+def test_parked_spot_forgotten_after_car_leaves():
+    from app.tracking import PARKED_MEMORY
+    tr = Tracker(CROP, ROAD)
+    t = 0.0
+    for box in frames_for(STATIC_SECONDS + 1, car_at(110)):
+        tr.update(t, [(1, *box)])
+        t += 1 / 15
+    t += PARKED_MEMORY + 5
+    got = []
+    for x in range(110, 300, 15):
+        got += tr.update(t, [(2, *car_at(x))])
+        t += 1 / 15
+    got += tr.update(t + 5, [])
+    assert len(got) == 1

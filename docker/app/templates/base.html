@@ -4,8 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}Road traffic counter{% endblock %}</title>
-  <link rel="stylesheet" href="/static/styles.css">
-  <script src="/static/app.js" defer></script>
+  {# ?v= changes with every build, so browsers fetch the new script and styles after an update #}
+  <link rel="stylesheet" href="/static/styles.css?v={{ app_build or app_version }}">
+  <script src="/static/app.js?v={{ app_build or app_version }}" defer></script>
 </head>
 <body>
   <header class="topbar">

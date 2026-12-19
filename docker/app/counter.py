@@ -131,8 +131,15 @@ class Counter:
             # Live picture of the counting area: road outline + current detections
             view = frame[y0:y1, x0:x1].copy()
             cv2.polylines(view, [road - (x0, y0)], True, (0, 0, 255), 2)
-            for _, bx1, by1, bx2, by2 in dets:
-                cv2.rectangle(view, (int(bx1 - x0), int(by1 - y0)), (int(bx2 - x0), int(by2 - y0)), (0, 255, 0), 2)
+            parked = tracker.parked_ids()
+            for tid, bx1, by1, bx2, by2 in dets:
+                p1, p2 = (int(bx1 - x0), int(by1 - y0)), (int(bx2 - x0), int(by2 - y0))
+                if tid in parked:  # grey, labelled: seen but never counted
+                    cv2.rectangle(view, p1, p2, (160, 160, 160), 1)
+                    cv2.putText(view, "parked", (p1[0], max(10, p1[1] - 4)),
+                                cv2.FONT_HERSHEY_SIMPLEX, 0.4, (200, 200, 200), 1, cv2.LINE_AA)
+                else:
+                    cv2.rectangle(view, p1, p2, (0, 255, 0), 2)
             ok, jpg = cv2.imencode(".jpg", view, [cv2.IMWRITE_JPEG_QUALITY, 80])
             if ok:
                 self._jpeg = jpg.tobytes()
