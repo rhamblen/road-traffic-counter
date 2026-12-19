@@ -1,23 +1,74 @@
-# AI context (cold start)
+# AI context — read this first
 
-- **What:** counts vehicles passing on the road in the top-left of the "Drive" UniFi
-  Protect camera (G6 Turret), by hour and direction. Owner's home; road runs diagonally
-  across the top-left, behind the drive and a hedge.
+Cold-start map for the next AI session. Dense and factual, not for end users.
+
+## Purpose
+
+Counts vehicles passing on the road in the top-left of the "Drive" UniFi Protect camera
+(G6 Turret), by hour and direction, with a live web page and CSV download. Owner:
+rhamblen. Public repo.
+
 - **Directions:** left-to-right in the picture = towards Reading Road South
   (`to_reading_road`); right-to-left = towards Basingbourne Park (`to_basingbourne_park`).
 - **Output the owner asked for:** one row per hour, `period` as `yymmdd-hhmm-hhmm`, then
-  `to_reading_road`, `to_basingbourne_park`, `total`. Live web page with download.
-- **Runs on:** UR1 (Unraid; RTX PRO 4000 Blackwell + RTX 3090; ollama-3090 shares the
-  3090). Stack folder `/mnt/user/appdata/road-traffic-counter/`. Owner deploys via Compose
-  Manager; CI publishes to GHCR (see CLAUDE.md).
-- **Stream:** Protect gives `rtsps://<nvr>:7441/<alias>?enableSrtp`; `config.plain_rtsp`
-  turns it into `rtsp://<nvr>:7447/<alias>` (Medium channel, 1280×720, 30 fps, HEVC).
-- **Geometry (1280×720):** `TC_CROP` default (40, 0, 470, 260); `TC_ROAD` default the
-  quadrilateral (100,158) (395,76) (400,146) (100,206) between the two kerbs.
-- **Code map:** `counter.py` (thread, YOLO `model.track` with ByteTrack, classes 2/5/7,
-  conf 0.30, every 2nd frame) → `tracking.py` (rules: on road, ≥3 frames, ≥60 px; direction
-  from edges) → `store.py` (SQLite `hours`). `main.py` serves page/API.
-- **Tests:** `pytest` from the repo root; no torch needed (`TC_AUTOSTART=0`).
-- **History:** prototyped as a single script on the owner's PC (RTX 5070 Ti); a first
-  motion-only version counted people and light flicker, which is why YOLO is used. Early
+  `to_reading_road`, `to_basingbourne_park`, `total`.
+
+## How to work here
+
+- Conventions: [../CLAUDE.md](../CLAUDE.md). Plan and status: [project-plan.md](project-plan.md).
+- **Never commit real IPs, MACs, hostnames, keys or the camera stream URL.** Placeholders
+  only. The Protect RTSP alias works like a password.
+- **The user deploys.** Push to `main` → CI publishes to GHCR → tell the user exactly what to
+  change in the server's `docker-compose.yml` / `.env` and to run Update Stack. Don't deploy
+  or build on the server yourself.
+- **No camera pictures in the repo** (public road: passers-by and number plates).
+- No Docker on the dev PC: the image is only built and smoke-tested in CI. Run `pytest`
+  locally (no torch needed). The app can be run locally against the camera with
+  `TC_DATA_DIR`, `YOLO_MODEL` and `RTSP_URL` set (dev PC has an RTX 5070 Ti).
+
+## Environment
+
+| Thing | Where |
+|---|---|
+| App code | `docker/app/` (FastAPI). Entry `app.main:app`, port 8080. `counter.py` thread (OpenCV → YOLO `model.track`, ByteTrack, classes 2/5/7, conf 0.30, every 2nd frame) → `tracking.py` rules → `store.py` SQLite; `health.py` |
+| Pages | `/` Live. Plain JS in `static/app.js` (no framework, no build) |
+| API | `GET /api/status`, `GET /api/hours?start=&end=`, `GET /download.csv?start=&end=` (YYYY-MM-DD), `GET /live.mjpg`, `GET /live.jpg`, `GET /health` |
+| Data | `/data/counts.db`, table `hours` (`period` PK, `to_reading_road`, `to_basingbourne_park`, `total`) |
+| Version | `docker/app/__init__.py` `__version__` (footer); `tests/test_version.py` checks CHANGELOG |
+| Settings | env vars, read in `docker/app/config.py`: `RTSP_URL`, `TC_DATA_DIR` (/data), `YOLO_MODEL`, `TC_CROP`, `TC_ROAD`, `TC_RIGHT_NAME`, `TC_LEFT_NAME`, `TC_AUTOSTART`, `APP_BUILD` |
+| Image | `ghcr.io/rhamblen/road-traffic-counter` (`:latest`, `:sha-xxxxxxx`, `:X.Y.Z`); model baked in at `/srv/models/yolo11m.pt` |
+| CI | `.github/workflows/docker-publish.yml`: pytest → build → smoke test → push (amd64) |
+| Server stack | UR1, Compose Manager project `road-traffic-counter`, folder `/mnt/user/appdata/road-traffic-counter/` (compose + .env + data/) |
+| GPU | nvidia runtime, one GPU by UUID in `NVIDIA_GPU` (the RTX 3090, shared with ollama-3090) |
+
+## Camera facts the counter relies on
+
+- Protect gives `rtsps://<console>:7441/<alias>?enableSrtp`; `config.plain_rtsp` turns it into
+  `rtsp://<console>:7447/<alias>`. OpenCV can't read SRTP.
+- Medium channel: 1280×720, 30 fps, HEVC.
+- Geometry (1280×720): `TC_CROP` default (40, 0, 470, 260); `TC_ROAD` default the
+  quadrilateral (100,158) (395,76) (400,146) (100,206) between the kerbs. The road runs
+  diagonally; a hedge hides the lower part of passing cars.
+- Protect's own vehicle detections cover only the drive, not the road.
+
+## Build phases
+
+| Phase | Status | Log |
+|---|---|---|
+| 0 Repo, CI, deploy | ◐ | — |
+| 1 Counter, live page, download | ◐ | — |
+| 2 Extras | ☐ | — |
+
+## Gotchas
+
+- `mac_address` must be on the br0 endpoint next to `ipv4_address`; the service-level key
+  is dropped by Docker Engine ≥ 25 when an IP is pinned.
+- Compose Manager: don't run `docker compose` from a shell in the stack folder; `name:` is
+  pinned anyway.
+- The GHCR package must be public, or the server must `docker login ghcr.io`.
+- Blank `.env` values reach the app as empty strings: `config._env` treats blank as unset.
+- Compose Manager folder mode: stack is `compose.yaml` + `.env` in the appdata folder; the
+  UI edits them separately. MAC scheme `02:<server>:<GPU count>:<ASCII name>`, CPU-only → `00`.
+- ultralytics pulls in full `opencv-python`; the Dockerfile swaps it for the headless build.
+- History: a first motion-only prototype counted people and light flicker (why YOLO). Early
   direction errors came from boxes clipped at the area's edge; fixed by the edge rule.

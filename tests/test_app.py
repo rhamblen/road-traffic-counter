@@ -17,7 +17,11 @@ def client(tmp_path, monkeypatch):
 
 def test_health(client):
     body = client.get("/health").json()
-    assert body["server"] == "ok" and body["counter"] == "off"
+    assert body["server"] == "ok" and body["version"]
+    assert body["counter"]["status"] == "off"
+    assert body["data_dir"]["status"] == "ok"
+    # No model file in tests: reported, but /health still answers
+    assert body["model"]["status"] in ("ok", "missing")
 
 
 def test_live_page(client):

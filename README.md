@@ -1,40 +1,68 @@
 # road-traffic-counter
 
-Counts the cars, vans, lorries and buses passing on the road seen by a UniFi Protect
-camera, by hour and direction, with a live web page and CSV download, so traffic on the
-road can be measured over time.
+**Counts the cars, vans, lorries and buses passing on the road seen by a UniFi Protect
+camera — by hour and by direction — with a live web page and a CSV download.**
 
-## Features
+Built to measure traffic on the road outside over time: towards Reading Road, towards
+Basingbourne Park, and the total, one row per hour. People, pets and the parked cars on
+the drive are never counted.
 
-- **Phase 1 (0.1.0):** YOLO on the GPU counts vehicles only (people, pets and parked cars
-  are ignored) and which way each goes. Hourly table:
-  `period, to_reading_road, to_basingbourne_park, total`, with `period` as
-  `yymmdd-hhmm-hhmm`. Live page with this hour's counts, the counting area, today's table
-  and a CSV download by date range.
+## What it does
+
+| Phase | Feature | Status |
+|---|---|---|
+| 0 | Repo, CI-published image, `/health`, deployed on UR1 | ◐ |
+| 1 | YOLO on the GPU counts vehicles on the road by direction into an hourly table; live page with this hour's counts, the counting area and today's table; CSV download by date range | ◐ |
+| 2 | Optional: accuracy check page, daily/weekly charts, Home Assistant sensors | ☐ |
+
+The full roadmap is in [docs/project-plan.md](docs/project-plan.md).
+
+## How it works
+
+```
+Protect camera ──RTSP──► counter: YOLO11m (GPU) ──► tracker ──► hourly table (SQLite)
+                              │                   wheels on the road?        │
+                              ▼                   moved? which way?          ▼
+Browser ──► web page: this hour · counting area · today by hour · CSV download
+```
+
+- **Vehicles only** — YOLO's car, bus and truck classes; people, pets and bikes are
+  ignored.
+- **Road only** — a vehicle counts only if its wheels touch the road, so the pavement and
+  the drive are left out.
+- **Direction** — from the way the vehicle's box moves across the picture.
+- **Hourly table** — `period, to_reading_road, to_basingbourne_park, total`, with `period`
+  as `yymmdd-hhmm-hhmm`.
+
+More in [docs/architecture.md](docs/architecture.md).
 
 ## Stack
 
-Python 3.12 · FastAPI · Ultralytics YOLO11 · PyTorch (CUDA 12.8) · OpenCV · SQLite ·
-Docker on Unraid (nvidia runtime, br0) · GitHub Actions → GHCR.
+Python 3.13 · FastAPI · Jinja2 · Ultralytics YOLO11 · PyTorch (CUDA 12.8) · OpenCV ·
+SQLite · Docker, published to GHCR by GitHub Actions · deployed with Unraid's Compose
+Manager (nvidia runtime, br0).
 
-## Layout
+## Install (Unraid)
+
+The server needs only two files, [`deploy/docker-compose.yml`](deploy/docker-compose.yml)
+and a `.env` made from [`deploy/.env.example`](deploy/.env.example). Put both in
+`/mnt/user/appdata/road-traffic-counter/`, then **Compose Up** in Compose Manager. Update
+later with **Update Stack**. Step by step: [docs/deployment.md](docs/deployment.md).
+
+## Repo layout
 
 ```
-docker/            image: Dockerfile, requirements, app/
-  app/config.py    settings from env
-  app/counter.py   camera -> YOLO -> tracker -> store (background thread)
-  app/tracking.py  counting and direction rules (pure, tested)
-  app/store.py     hourly table (SQLite) and CSV
-  app/main.py      web page and API
-deploy/            docker-compose.yml + .env.example (all the server needs)
-docs/              plan, architecture, decisions, deployment, AI context
-tests/             pytest (no GPU, camera or PyTorch needed)
+docker/            image: Dockerfile + app/ (FastAPI, counter, templates, static)
+deploy/            docker-compose.yml + .env.example — all the server needs
+tests/             pytest suite (gates the image publish; no GPU or camera needed)
+docs/              plan, architecture, deployment, ai-context, decisions/, phases/
+.github/workflows/ build, smoke-test and publish to GHCR
 ```
 
 ## Status
 
-Phase 1 in progress — see [docs/project-plan.md](docs/project-plan.md). Deploying:
-[docs/deployment.md](docs/deployment.md).
+Phase 0 and Phase 1 built and tested against the live camera; deploying to UR1 next. See
+[CHANGELOG.md](CHANGELOG.md).
 
 ## Licence
 

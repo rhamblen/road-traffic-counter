@@ -21,8 +21,18 @@ All notable changes to this project are documented here. The format follows
     `to_reading_road`, `to_basingbourne_park`, `total`. Quiet hours get a row of zeros.
   - Live page: this hour's three counts and today's total, the counting area with the
     road outlined and vehicles boxed, today's table by hour, and CSV download by date range.
-  - `GET /api/status`, `GET /api/hours?start=&end=`, `GET /download.csv?start=&end=`,
-    `GET /live.mjpg`, `GET /live.jpg`, `GET /health`.
-  - Image with PyTorch (CUDA 12.8) and the model baked in; runs as 99:100; compose on br0
-    with the nvidia runtime and one GPU chosen by UUID.
-  - CI: tests, image smoke test (no camera or GPU), publish to GHCR.
+  - `GET /api/status`, `GET /api/hours`, `GET /download.csv`, `GET /live.mjpg`,
+    `GET /live.jpg`. Page script in `static/app.js`.
+
+### Phase 0
+
+- Phase 0 skeleton: FastAPI app with `/health` (reports the counter, camera stream, GPU,
+  model and data folder separately, plus version and build) and a Live page, with the
+  running version and commit in the footer.
+- Docker image (Python 3.13, PyTorch with CUDA 12.8, the YOLO11m model baked in, runs as
+  99:100) and a GitHub Actions workflow that tests, smoke-tests the image and publishes it
+  to GHCR.
+- `deploy/docker-compose.yml` and `.env.example` for Unraid Compose Manager on br0 with a
+  static IP and a MAC per the `02:<server>:<GPUs>:<name>` scheme, the nvidia runtime and
+  one GPU chosen by UUID.
+- Docs: project plan, architecture, deployment, ai-context, inventory and ADRs 0001–0004.

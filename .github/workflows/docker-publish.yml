@@ -28,7 +28,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"   # matches the image
+          python-version: "3.13"   # matches the image
           cache: pip
           cache-dependency-path: requirements-dev.txt
       - run: pip install -r requirements-dev.txt
@@ -56,6 +56,8 @@ jobs:
           context: ./docker
           load: true
           tags: road-traffic-counter:test
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
 
       - name: Smoke test
         run: |
@@ -63,9 +65,10 @@ jobs:
           for i in $(seq 1 60); do curl -fs localhost:8080/health >/dev/null && break; sleep 2; done
           curl -fs localhost:8080/health | tee health.json
           grep -q '"server":"ok"' health.json
+          grep -q '"model":{"status":"ok"' health.json
+          grep -q '"data_dir":{"status":"ok"' health.json
           curl -fs localhost:8080/ | grep -q 'Road'
           curl -fs localhost:8080/download.csv | head -1 | grep -q 'period,to_reading_road,to_basingbourne_park,total'
-          docker exec tc ls /srv/models/yolo11m.pt
           docker logs tc; docker rm -f tc
 
       - id: meta
@@ -98,3 +101,5 @@ jobs:
             APP_BUILD=${{ github.sha }}
           # Unraid is amd64; nothing consumes arm64
           platforms: linux/amd64
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

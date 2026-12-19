@@ -14,7 +14,7 @@ from fastapi.responses import HTMLResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import __version__, config
+from . import __version__, config, health as health_check
 from .counter import Counter
 from .store import Store, day_key, period_of
 
@@ -71,8 +71,7 @@ def _day(value: str | None, name: str) -> str | None:
 
 @app.get("/health")
 async def health(request: Request) -> dict:
-    c = request.app.state.counter
-    return {"server": "ok", "counter": c.state, "detail": c.detail, "gpu": c.gpu}
+    return health_check.check(settings, request.app.state.counter)
 
 
 @app.get("/", response_class=HTMLResponse)

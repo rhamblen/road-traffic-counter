@@ -1,9 +1,9 @@
 # road-traffic-counter: FastAPI web app + YOLO vehicle counter (GPU).
-FROM python:3.12-slim-bookworm
+FROM python:3.13-slim-trixie
 
-# libgl/libglib for OpenCV; the opencv-python-headless wheel brings its own ffmpeg for RTSP
+# libglib for OpenCV; the opencv-python-headless wheel brings its own ffmpeg for RTSP
 RUN apt-get update \
- && apt-get install -y --no-install-recommends libglib2.0-0 ca-certificates \
+ && apt-get install -y --no-install-recommends libglib2.0-0t64 ca-certificates \
  && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /srv
