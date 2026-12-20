@@ -63,6 +63,11 @@ All notable changes to this project are documented here. The format follows
   - The weekly chart marks **midnight** (solid line between days) and **midday** (dotted
     line within each day), with both in the key.
 
+### Changed
+
+- Road outline redrawn to follow the near kerb, checked by eye on a gridded frame: corners
+  (100,158) (395,70) (400,128) (100,230). The night outline follows it.
+
 ### Phase 0
 
 - Phase 0 skeleton: FastAPI app with `/health` (reports the counter, camera stream, GPU,

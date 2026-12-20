@@ -60,7 +60,7 @@ class Settings:
 
 
 DEFAULT_CROP = (40, 0, 470, 260)
-DEFAULT_ROAD = [(100, 158), (395, 76), (400, 146), (100, 206)]
+DEFAULT_ROAD = [(100, 158), (395, 70), (400, 128), (100, 230)]
 
 
 def load() -> Settings:

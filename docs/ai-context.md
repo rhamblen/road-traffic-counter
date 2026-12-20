@@ -47,7 +47,7 @@ rhamblen. Public repo.
   `rtsp://<console>:7447/<alias>`. OpenCV can't read SRTP.
 - Medium channel: 1280×720, 30 fps, HEVC.
 - Geometry (1280×720): `TC_CROP` default (40, 0, 470, 260); `TC_ROAD` default the
-  quadrilateral (100,158) (395,76) (400,146) (100,206) between the kerbs. The road runs
+  quadrilateral (100,158) (395,70) (400,128) (100,230) between the kerbs. The road runs
   diagonally; a hedge hides the lower part of passing cars.
 - Protect's own vehicle detections cover only the drive, not the road.
 
