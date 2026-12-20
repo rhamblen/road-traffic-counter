@@ -12,6 +12,9 @@ All notable changes to this project are documented here. The format follows
   (ADR 0008). Both ends of the box used to be taken at the height of its bottom edge,
   which cuts across the road where it slopes in the picture: lengths read about 40 %
   short and speeds about 11 % low. Recalculate to update stored vehicles.
+- Speed page: vehicles without a speed are left out of the hourly/daily bars and of every
+  percentage (their speed is unknown); tooltips give each band's share of the timed
+  vehicles and how many weren't timed, and the table adds "Over the limit (% of timed)".
 
 ### Added
 

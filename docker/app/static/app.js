@@ -259,14 +259,25 @@ const BAND_COLOUR = {
   unmeasured: "#5b6270",
 };
 
+const TIMED_BANDS = ["under", "on", "over", "excessive"];
+
+// Share (%) of the timed vehicles in a bucket that were over the limit (over + excessive);
+// vehicles without a speed are left out, as their speed is unknown
+function overShare(s, i) {
+  const timed = TIMED_BANDS.reduce((a, b) => a + (s[b][i] || 0), 0);
+  return timed ? Math.round((100 * ((s.over[i] || 0) + (s.excessive[i] || 0))) / timed) : null;
+}
+
 function drawStack(box, data, key) {
-  const bands = data.bands, s = data.series[key], n = data.labels.length;
+  // The bars show timed vehicles only: a vehicle without a speed can't be put in a band,
+  // and stacking it in would make each bar's share of speeders look smaller than it is
+  const bands = TIMED_BANDS, s = data.series[key], n = data.labels.length;
   const totals = data.labels.map((_, i) => (s[bands[0]][i] === null ? null : bands.reduce((a, b) => a + s[b][i], 0)));
   const W = 900, H = 260, L = 40, R = 8, T = 10, B = 26;
   const pw = W - L - R, ph = H - T - B;
   const { step, top } = niceAxis(Math.max(0, ...totals.filter((v) => v !== null)));
   const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, class: "bars", role: "img",
-    "aria-label": `${data.title}: stacked bar chart of speed bands, ${n} bars` });
+    "aria-label": `${data.title}: stacked bar chart of timed vehicles by speed band, ${n} bars` });
   for (let i = 0; i <= top / step; i++) {
     const v = step * i, y = T + ph - (v / top) * ph;
     svg.append(svgEl("line", { x1: L, x2: W - R, y1: y, y2: y, class: i ? "grid" : "base" }));
@@ -289,12 +300,17 @@ function drawStack(box, data, key) {
       });
     }
     const hit = svgEl("rect", { x: L + slot * i, y: T, width: slot, height: ph, class: "hit", tabindex: 0,
-      "aria-label": `${data.tips[i]}: ${totals[i] === null ? "no data" : totals[i] + " vehicles"}` });
+      "aria-label": `${data.tips[i]}: ${totals[i] === null ? "no data" : totals[i] + " timed vehicles"}` });
     const say = () => {
       const r = hit.getBoundingClientRect(), scale = r.height / ph;
       const barTop = totals[i] ? ph - (totals[i] / top) * ph : ph;
-      let text = `${data.tips[i]} · ${totals[i] === null ? "no data" : vehicles(totals[i])}`;
-      if (totals[i]) for (const b of bands.slice().reverse()) if (s[b][i]) text += `\n${data.band_names[b]}: ${s[b][i]}`;
+      let text = `${data.tips[i]} · ${totals[i] === null ? "no data" : totals[i] + " timed"}`;
+      if (totals[i]) {
+        for (const b of bands.slice().reverse()) {
+          if (s[b][i]) text += `\n${data.band_names[b]}: ${s[b][i]} (${Math.round((100 * s[b][i]) / totals[i])} %)`;
+        }
+      }
+      if (s.unmeasured[i]) text += `\nNot timed: ${s.unmeasured[i]} (left out of the %)`;
       showTip(text, r.left + r.width / 2, r.top + barTop * scale);
     };
     hit.addEventListener("mouseenter", say);
@@ -336,10 +352,13 @@ function initSpeedChart(card) {
     drawShare(card.querySelector(".share"), data, key);
     card.querySelector(".chart-title").textContent = data.title;
     const all = Object.values(data.summary[key].counts).reduce((a, b) => a + b, 0);
-    card.querySelector(".chart-total").textContent = `· ${vehicles(all)}`;
+    card.querySelector(".chart-total").textContent = `· ${vehicles(all)}, ${data.summary[key].measured} timed`;
     const s = data.series[key];
-    card.querySelector("tbody").innerHTML = data.tips.map((t, i) =>
-      `<tr><td>${t}</td>${data.bands.map((b) => `<td>${s[b][i] === null ? "–" : s[b][i]}</td>`).join("")}</tr>`).join("");
+    card.querySelector("tbody").innerHTML = data.tips.map((t, i) => {
+      const o = overShare(s, i);
+      return `<tr><td>${t}</td>${data.bands.map((b) => `<td>${s[b][i] === null ? "–" : s[b][i]}</td>`).join("")}` +
+        `<td>${o === null ? "–" : o + " %"}</td></tr>`;
+    }).join("");
   }
 
   async function load(value) {
