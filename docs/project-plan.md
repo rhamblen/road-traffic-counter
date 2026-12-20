@@ -109,6 +109,11 @@ Chosen once Phase 1 has run for a week or two.
     traffic volume → speed against how busy the road was (cars in the surrounding
     5–10 min), with free-flowing cars (gap > ~5 s) shown separately so "can't speed in
     traffic" isn't mistaken for "chooses not to".
+  - **Slowing and the Linkway** (ADR 0010): each car's change of speed across the view,
+    labelled slowing / steady / speeding up / unclear, corrected per direction by picked
+    steady drive-pasts; a "into Linkway" / "from Linkway" guess for clear cases; whether a
+    parked car narrowed the road as it passed, and when the road was blocked; Speed page
+    Road filter.
 - **Prerequisites:** Phase 1 counting; four calibration points measured on site (below).
 - **Not yet:** speed against how busy the road was (the gap is recorded; the chart comes
   once there is data); headlight speeds at night.
@@ -125,7 +130,8 @@ Chosen once Phase 1 has run for a week or two.
   estimated distances; hourly band counts are more trustworthy than single readings.
 - **Exit criteria:** several drive-pasts each way at known speeds (cruise control / GPS)
   read within ±3 mph with no consistent bias in either direction; any bias corrected
-  before band counts are trusted.
+  before band counts are trusted. The same steady drive-pasts, picked on the Calibrate page
+  (road clear), set the slowing correction for each direction.
 
 ## Open decisions
 
@@ -137,4 +143,5 @@ Chosen once Phase 1 has run for a week or two.
 | ~~Speed at night~~ | Decided: daylight only first; headlight speeds later, flagged lower accuracy, once daytime is proven | done |
 | ~~Speed: direction in the charts~~ | Decided: both ways by default, either direction from a switch | done |
 | ~~Calibration in .env~~ | Decided: set on the Calibrate page, stored in the database (ADR 0007) | done |
+| Linkway thresholds | Slowing/speeding up past ±2 mph/s and two standard errors; Linkway at ≤ 15 mph (ADR 0010) | After a week of corrected data: check the split by eye against the Speed page |
 | Night accuracy | Decided: follow headlights at night (ADR 0005); 12 of 12 on a wet evening with street lights | Check after midnight (street lights off), a dry night, and the switch back each morning |

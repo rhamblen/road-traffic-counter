@@ -17,6 +17,11 @@ Direction comes from the frame-to-frame movement of the box's left and right
 edges, skipping any edge at the side of the detection area: a car half in view
 grows or shrinks there, which would otherwise fool the direction.
 
+Parked cars on the road (ADR 0010): a parked car's spot whose wheels are inside the road
+outline narrows the road. BlockWatch turns "is one there now" into spells (start, end), and
+says whether a passing vehicle went by during one, so its slowing isn't put down to the
+Linkway.
+
 For speed, each track also keeps its wheels' position at every frame where the whole box
 is clear of the sides of the area (speed.measure turns these into mph), and its box
 heights (night.HeadlightBand learns from them how high headlights sit).
@@ -35,6 +40,9 @@ STATIC_SECONDS = 10.0 # s standing still before a vehicle is treated as parked
 STATIC_RADIUS = 12    # px the wheels may wander and still count as standing still
 PARKED_MEMORY = 120.0 # s a parked spot is remembered after its car was last seen
 PARKED_IOU = 0.5      # overlap with a parked spot that makes a new track parked
+BLOCK_SEEN = 5.0      # s: a parked spot seen this recently still blocks the road
+BLOCK_END = 30.0      # s with no parked car on the road before a blocked spell ends
+BLOCK_KEEP = 900.0    # s ended spells are kept for checking vehicles still being finished
 
 
 def point_in_polygon(x: float, y: float, poly: list[tuple[int, int]]) -> bool:
@@ -123,6 +131,17 @@ class Tracker:
     def parked_ids(self) -> set[int]:
         return {tid for tid, t in self.tracks.items() if t.parked}
 
+    def parked_on_road(self, now: float) -> bool:
+        """Whether a parked car seen in the last BLOCK_SEEN s has its wheels on the road (the
+        box's bottom middle, or a little above it for a car tight against the near kerb)."""
+        for (x1, y1, x2, y2), seen in self.parked_spots:
+            if now - seen > BLOCK_SEEN:
+                continue
+            cx = (x1 + x2) / 2
+            if point_in_polygon(cx, y2, self.road) or point_in_polygon(cx, y2 - 0.2 * (y2 - y1), self.road):
+                return True
+        return False
+
     def _at_parked_spot(self, box, now: float) -> bool:
         return any(now - seen <= PARKED_MEMORY and iou(box, spot) >= PARKED_IOU
                    for spot, seen in self.parked_spots)
@@ -177,3 +196,36 @@ class Tracker:
                 done.append(Passed(t.first, 1 if move > 0 else -1, t.last, t.samples, t.heights, t.boxes,
                                    max(t.kinds, key=t.kinds.get) if t.kinds else None, tid))
         return done
+
+
+class BlockWatch:
+    """Spells when a parked car stood on the road, from a yes/no each frame.
+
+    A spell starts STATIC_SECONDS before the car was first seen parked (it takes that long
+    to tell it is parked) and ends at the last time one was seen, once BLOCK_END s pass
+    with none. update() returns a spell when it ends, to be stored."""
+
+    def __init__(self):
+        self.start: float | None = None
+        self.last: float | None = None
+        self.ended: list[tuple[float, float]] = []
+
+    def update(self, now: float, blocked: bool) -> tuple[float, float] | None:
+        self.ended = [s for s in self.ended if now - s[1] <= BLOCK_KEEP]
+        if blocked:
+            if self.start is None:
+                self.start = now - STATIC_SECONDS
+            self.last = now
+            return None
+        if self.start is not None and now - self.last > BLOCK_END:
+            spell = (self.start, self.last)
+            self.ended.append(spell)
+            self.start = self.last = None
+            return spell
+        return None
+
+    def during(self, first: float, last: float) -> bool:
+        """Whether a vehicle seen from first to last passed while the road was blocked. A spell
+        not yet ended counts as still going (the parked car may only be hidden for a moment)."""
+        spells = self.ended + ([(self.start, float("inf"))] if self.start is not None else [])
+        return any(a <= last and first <= b for a, b in spells)

@@ -11,5 +11,6 @@
 | [0007](0007-calibration-on-the-web-page.md) | Calibrate from the web page, not .env | Accepted |
 | [0008](0008-wheelbase-and-wheel-line.md) | Wheelbase check; measure length and speed on the wheel line | Accepted |
 | [0009](0009-night-speeds-from-headlights.md) | Night speeds from headlights, checked at dusk and dawn | Accepted |
+| [0010](0010-slowing-linkway-and-parked-cars.md) | Slowing / speeding up, a Linkway guess, and parked cars | Accepted |
 
 Format: Status, Date, Context, Decision, Consequences.

@@ -201,3 +201,45 @@ def test_night_vehicles_are_recalculated(client):
     v = store.vehicles()[0]
     assert v["mode"] == "night" and v["quality"] in ("ok", "noisy", "short")
     assert v["length_m"] is None and v["wheelbase_m"] is None
+
+
+def test_steady_drive_past_pick_and_speed_page(client):
+    from app.speed import pack_track
+    from app.store import LEFT, RIGHT
+    store = client.app.state.store
+    client.put("/api/calibration/speed", json=SPEED)
+    ts = datetime.now().timestamp()
+    right = [(ts + i / 30, 150 + 8 * i, 270 + 8 * i, 190 - 2 * i) for i in range(20)]
+    left = [(ts + i / 30, 310 - 8 * i, 430 - 8 * i, 150 + 2 * i) for i in range(20)]
+    store.add_vehicle(ts, RIGHT, "day", 20.0, "ok", None, track=pack_track(right), kind="car", parked=False)
+    store.add_vehicle(ts + 5, LEFT, "day", 20.0, "ok", None, track=pack_track(left), kind="car", parked=True)
+    client.post("/api/calibration/recalculate")
+    assert all(c["motion"] == "unclear" and c["change_raw"] is not None for c in store.vehicles())
+    v = client.get("/api/calibration").json()
+    assert v["steady"]["to_reading_road"]["mph_s"] is None and len(v["recent"]) == 2
+    first = [r for r in v["recent"] if r["direction"] == RIGHT][0]["id"]
+    r = client.put("/api/calibration/steady", json={"add": first})
+    assert r.status_code == 200 and r.json()["recalculated"] == 2
+    st = r.json()["steady"]
+    assert st["to_reading_road"]["mph_s"] is not None and st["to_basingbourne_park"]["mph_s"] is None
+    cars = store.vehicles()
+    assert cars[0]["motion"] == "steady" and abs(cars[0]["change_mph_s"]) < 0.01   # itself
+    assert cars[1]["motion"] == "unclear" and cars[1]["change_mph_s"] is None      # no drive-past that way
+    assert client.put("/api/calibration/steady", json={"add": 999}).status_code == 400
+    r = client.put("/api/calibration/steady", json={"clear": RIGHT}).json()
+    assert r["steady"]["to_reading_road"]["cars"] == []
+    # Speed page: road filter and movement counts
+    store.add_blocked(ts - 60, ts + 60)
+    d = client.get("/api/speed/day?road=parked").json()
+    assert d["summary"]["total"]["parked"] == 1 and d["summary"]["total"]["counts"]["under"] == 1
+    assert len(d["blocked"]) == 1 and d["road"] == "parked"
+    d = client.get("/api/speed/day?road=clear&mode=day").json()
+    assert d["summary"]["total"]["motion"]["unclear"] == 1
+    # Car-by-car graph: one entry per timed vehicle, time of day in seconds, spells clipped to the day
+    d = client.get("/api/speed/day").json()
+    assert len(d["cars"]) == 2 and {c["dir"] for c in d["cars"]} == {RIGHT, LEFT}
+    assert all(0 <= c["t"] < 86400 and c["mph"] is not None and "motion" in c for c in d["cars"])
+    assert d["cars"][1]["parked"] == 1
+    assert len(d["blocked_spans"]) == 1 and all(0 <= t <= 86400 for t in d["blocked_spans"][0])
+    assert client.get("/api/speed/day?road=sideways").status_code == 400
+    assert client.get("/calibrate").status_code == 200 and client.get("/speed").status_code == 200

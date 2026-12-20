@@ -234,6 +234,11 @@ function initChart(card) {
     card.querySelectorAll(".seg button").forEach((x) => x.setAttribute("aria-checked", x === b));
     render();
   }));
+  card.querySelectorAll(".seg button[data-road]").forEach((b) => b.addEventListener("click", () => {
+    road = b.dataset.road;
+    card.querySelectorAll(".seg button[data-road]").forEach((x) => x.setAttribute("aria-checked", x === b));
+    load(data ? data.date : shown);
+  }));
   card.querySelectorAll("[data-go]").forEach((b) => b.addEventListener("click", () => {
     const go = b.dataset.go;
     load(go === "now" ? "" : data && data[go]);
@@ -354,7 +359,7 @@ function drawShare(box, data, key) {
 
 function initSpeedChart(card) {
   const kind = card.dataset.kind, input = card.querySelector("input");
-  let data = null, key = "total", mode = "all", shown = "";
+  let data = null, key = "total", mode = "all", road = "any", shown = "";
 
   function render() {
     if (!data) return;
@@ -364,6 +369,14 @@ function initSpeedChart(card) {
     card.querySelector(".chart-title").textContent = data.title;
     const all = Object.values(data.summary[key].counts).reduce((a, b) => a + b, 0);
     card.querySelector(".chart-total").textContent = `· ${vehicles(all)}, ${data.summary[key].measured} timed`;
+    const sm = data.summary[key], mo = sm.motion, lk = sm.linkway;
+    const labelled = Object.values(mo).reduce((a, b) => a + b, 0);
+    card.querySelector(".motion-line").innerHTML = labelled
+      ? "Daytime cars: " + Object.keys(data.motion_names).map((m) => `${data.motion_names[m]} <b>${mo[m]}</b>`).join(" · ") +
+        ` &nbsp;|&nbsp; likely into the Linkway <b>${lk["into Linkway"]}</b> · likely from the Linkway <b>${lk["from Linkway"]}</b>` +
+        ` &nbsp;|&nbsp; passed a parked car <b>${sm.parked}</b>` +
+        (data.blocked.length ? `<br><span class="muted">Parked car on the road: ${data.blocked.join(", ")}</span>` : "")
+      : (data.blocked.length ? `<span class="muted">Parked car on the road: ${data.blocked.join(", ")}</span>` : "");
     const s = data.series[key];
     card.querySelector("tbody").innerHTML = data.tips.map((t, i) => {
       const o = overShare(s, i);
@@ -375,7 +388,7 @@ function initSpeedChart(card) {
   async function load(value) {
     try {
       shown = value;
-      data = await api("GET", `/api/speed/${kind}?mode=${mode}` + (value ? `&date=${value}` : ""));
+      data = await api("GET", `/api/speed/${kind}?mode=${mode}&road=${road}` + (value ? `&date=${value}` : ""));
       input.value = data.date;
       render();
     } catch (e) {
@@ -393,12 +406,174 @@ function initSpeedChart(card) {
     card.querySelectorAll(".seg button[data-mode]").forEach((x) => x.setAttribute("aria-checked", x === b));
     load(data ? data.date : shown);
   }));
+  card.querySelectorAll(".seg button[data-road]").forEach((b) => b.addEventListener("click", () => {
+    road = b.dataset.road;
+    card.querySelectorAll(".seg button[data-road]").forEach((x) => x.setAttribute("aria-checked", x === b));
+    load(data ? data.date : shown);
+  }));
   card.querySelectorAll("[data-go]").forEach((b) => b.addEventListener("click", () => {
     load(b.dataset.go === "now" ? "" : data && data[b.dataset.go]);
   }));
   input.addEventListener("change", () => input.value && load(input.value));
   load("");
 }
+
+// ---------------------------------------------------------------------------
+// Speed page: the day car by car. One dot per timed vehicle (time across, speed up),
+// coloured by its label: red slowing, green steady, blue speeding up, grey unclear;
+// vehicles with no label (night, or by day before tracks were kept) as grey rings. A labelled car also gets a thin line from its
+// speed coming into view to its speed leaving, an amber ring marks a likely Linkway car,
+// and amber shading the spells when a parked car stood on the road. White: hourly average.
+
+const MOTION_COLOUR = {
+  slowing: "#eb6263",
+  steady: "#0aac23",
+  "speeding up": "#338ced",
+  unclear: "#9aa3af",
+};
+
+function carKind(c) { return c.motion && c.mode !== "night" ? c.motion : "none"; }
+
+function clock(t) {
+  const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), s = t % 60;
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
+
+function drawCars(box, data, key, hidden) {
+  const names = { to_reading_road: "to " + document.body.dataset.right,
+    to_basingbourne_park: "to " + document.body.dataset.left };
+  const cars = data.cars.filter((c) => (key === "total" || c.dir === key) && !hidden.has(carKind(c)));
+  if (!data.cars.length) {
+    box.innerHTML = `<p class="muted small">No timed vehicles on this day.</p>`;
+    return cars;
+  }
+  const W = 900, H = 340, L = 40, R = 8, T = 10, B = 26;
+  const pw = W - L - R, ph = H - T - B;
+  // Show the hours the day's vehicles fall in (whichever are visible), whole hours either side
+  const all = data.cars.map((c) => c.t);
+  const h0 = Math.max(0, Math.floor(Math.min(...all) / 3600)), h1 = Math.min(24, Math.ceil((Math.max(...all) + 1) / 3600));
+  const t0 = h0 * 3600, t1 = Math.max(h1, h0 + 1) * 3600;
+  const ys = data.cars.flatMap((c) => [c.mph, c.entry ?? 0, c.exit ?? 0]);
+  const top = Math.max(40, Math.ceil(Math.max(...ys) / 10) * 10);
+  const xOf = (t) => L + ((t - t0) / (t1 - t0)) * pw;
+  const yOf = (v) => T + ph - (Math.max(0, Math.min(top, v)) / top) * ph;
+  const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, class: "bars", role: "img",
+    "aria-label": `${data.title}: each vehicle's speed through the day, ${cars.length} shown` });
+  // Parked-car spells behind everything
+  for (const [a, b] of data.blocked_spans) {
+    if (b < t0 || a > t1) continue;
+    const x = xOf(Math.max(a, t0)), w = Math.max(2, xOf(Math.min(b, t1)) - x);
+    svg.append(svgEl("rect", { x, y: T, width: w, height: ph, fill: "#e8a33d", opacity: 0.18 }));
+  }
+  for (let v = 0; v <= top; v += 10) {
+    svg.append(svgEl("line", { x1: L, x2: W - R, y1: yOf(v), y2: yOf(v), class: v ? "grid" : "base" }));
+    svg.append(svgEl("text", { x: L - 6, y: yOf(v) + 4, class: "ytick" }, v));
+  }
+  const hours = (t1 - t0) / 3600, every = hours > 16 ? 2 : 1;
+  for (let h = h0; h <= h0 + hours; h += every) {
+    const x = xOf(h * 3600);
+    if (h > h0 && h < h0 + hours) svg.append(svgEl("line", { x1: x, x2: x, y1: T, y2: T + ph, class: "grid" }));
+    svg.append(svgEl("text", { x, y: H - 8, class: "xtick" }, String(h % 24).padStart(2, "0")));
+  }
+  svg.append(svgEl("line", { x1: L, x2: W - R, y1: yOf(30), y2: yOf(30), class: "limit" }));
+  svg.append(svgEl("text", { x: W - R - 4, y: yOf(30) - 4, class: "limit-label", "text-anchor": "end" }, "30 mph limit"));
+  // Entry-to-exit lines under the dots
+  for (const c of cars) {
+    if (c.entry == null || c.exit == null || carKind(c) === "none" || c.motion === "unclear") continue;
+    const x = xOf(c.t);
+    svg.append(svgEl("line", { x1: x, x2: x, y1: yOf(c.entry), y2: yOf(c.exit),
+      stroke: MOTION_COLOUR[c.motion], "stroke-width": 1.2, opacity: 0.55 }));
+  }
+  // Hourly average of the vehicles shown
+  const sums = {};
+  for (const c of cars) { const h = Math.floor(c.t / 3600); (sums[h] ||= []).push(c.mph); }
+  const pts = Object.keys(sums).map(Number).sort((a, b) => a - b)
+    .map((h) => [xOf(h * 3600 + 1800), yOf(sums[h].reduce((a, b) => a + b, 0) / sums[h].length), h]);
+  let run = [];
+  const flush = () => {
+    if (run.length > 1) svg.append(svgEl("polyline", { points: run.map((p) => p.slice(0, 2).join(",")).join(" "), class: "hour-avg" }));
+    run = [];
+  };
+  pts.forEach((p, i) => { if (i && p[2] !== pts[i - 1][2] + 1) flush(); run.push(p); });
+  flush();
+  // The dots
+  for (const c of cars) {
+    const kind = carKind(c), x = xOf(c.t), y = yOf(c.mph);
+    const dot = kind === "none"
+      ? svgEl("circle", { cx: x, cy: y, r: 3.2, fill: "none", stroke: MOTION_COLOUR.unclear, "stroke-width": 1.3, class: "car", tabindex: 0 })
+      : svgEl("circle", { cx: x, cy: y, r: 3.4, fill: MOTION_COLOUR[kind], opacity: kind === "unclear" ? 0.6 : 0.9, class: "car", tabindex: 0 });
+    if (c.linkway) svg.append(svgEl("circle", { cx: x, cy: y, r: 6, fill: "none", stroke: "#e8a33d", "stroke-width": 2 }));
+    let text = `${clock(c.t)} · ${names[c.dir] || c.dir} · ${c.mph} mph`;
+    if (kind === "none") text += c.mode === "night" ? "\nNight: speed from headlights, no label" : "\nNo label: counted before tracks were kept";
+    else {
+      text += `\n${data.motion_names[c.motion] || c.motion}`;
+      if (c.change != null) text += ` (${c.change > 0 ? "+" : ""}${c.change} mph/s)`;
+      if (c.entry != null && c.exit != null) text += `\nInto view ${c.entry} mph → leaving ${c.exit} mph`;
+    }
+    if (c.linkway) text += `\nLikely ${c.linkway === "into Linkway" ? "turning into" : "from"} the Linkway`;
+    if (c.parked === 1) text += "\nA parked car was on the road";
+    dot.setAttribute("aria-label", text.replace(/\n/g, ", "));
+    const say = () => { const r = dot.getBoundingClientRect(); showTip(text, r.left + r.width / 2, r.top); };
+    dot.addEventListener("mouseenter", say);
+    dot.addEventListener("focus", say);
+    dot.addEventListener("mouseleave", hideTip);
+    dot.addEventListener("blur", hideTip);
+    svg.append(dot);
+  }
+  box.replaceChildren(svg);
+  return cars;
+}
+
+function initCarsChart(card) {
+  const input = card.querySelector("input"), hidden = new Set();
+  let data = null, key = "total", mode = "all", road = "any", shown = "";
+
+  function render() {
+    if (!data) return;
+    const cars = drawCars(card.querySelector(".chart"), data, key, hidden);
+    card.querySelector(".chart-title").textContent = data.title;
+    const n = {};
+    cars.forEach((c) => { const k = carKind(c); n[k] = (n[k] || 0) + 1; });
+    const parts = ["slowing", "steady", "speeding up", "unclear"].filter((m) => n[m])
+      .map((m) => `${n[m]} ${m}`);
+    if (n.none) parts.push(`${n.none} with no label`);
+    card.querySelector(".chart-total").textContent = `· ${cars.length} timed vehicles shown` + (parts.length ? ` (${parts.join(", ")})` : "");
+  }
+
+  async function load(value) {
+    try {
+      shown = value;
+      data = await api("GET", `/api/speed/day?mode=${mode}&road=${road}` + (value ? `&date=${value}` : ""));
+      input.value = data.date;
+      render();
+    } catch (e) {
+      card.querySelector(".chart").textContent = "Couldn't load the speeds: " + e.message;
+    }
+  }
+
+  const seg = (attr, set) => card.querySelectorAll(`.seg button[data-${attr}]`).forEach((b) => b.addEventListener("click", () => {
+    set(b.dataset[attr]);
+    card.querySelectorAll(`.seg button[data-${attr}]`).forEach((x) => x.setAttribute("aria-checked", x === b));
+  }));
+  seg("key", (v) => { key = v; render(); });
+  seg("mode", (v) => { mode = v; load(data ? data.date : shown); });
+  seg("road", (v) => { road = v; load(data ? data.date : shown); });
+  card.querySelectorAll("button[data-motion]").forEach((b) => b.addEventListener("click", () => {
+    const m = b.dataset.motion, on = hidden.has(m);
+    if (on) hidden.delete(m); else hidden.add(m);
+    b.setAttribute("aria-pressed", on);
+    render();
+  }));
+  card.querySelectorAll("[data-go]").forEach((b) => b.addEventListener("click", () => {
+    load(b.dataset.go === "now" ? "" : data && data[b.dataset.go]);
+  }));
+  input.addEventListener("change", () => input.value && load(input.value));
+  load("");
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  if ($("cars-card")) initCarsChart($("cars-card"));
+});
 
 // ---------------------------------------------------------------------------
 // Calibrate page: drag the road outline onto the kerbs, and the four speed points A-D
@@ -607,7 +782,54 @@ function initCalibrate() {
         $("d-corr").scrollIntoView({ block: "center" });
       };
     }
+    showSteady(v);
     draw();
+  }
+
+  // Drive-past check: picked steady cars per direction, and the latest vehicles to pick from
+  const TOWARDS = { to_reading_road: document.body.dataset.right || "Reading Road",
+                    to_basingbourne_park: document.body.dataset.left || "Basingbourne Park" };
+  function cell(tr, text) { const td = document.createElement("td"); td.textContent = text; tr.appendChild(td); return td; }
+  function button(td, text, fn) {
+    const b = document.createElement("button"); b.type = "button"; b.textContent = text;
+    b.addEventListener("click", fn); td.appendChild(b);
+  }
+  async function steady(body, msg) {
+    $("steady-msg").textContent = "Saving and recalculating…";
+    try {
+      const r = await api("PUT", "/api/calibration/steady", body);
+      show(r);
+      $("steady-msg").textContent = `${msg} ${r.recalculated} stored vehicles recalculated.`;
+    } catch (e) {
+      $("steady-msg").textContent = e.message;
+    }
+  }
+  function showSteady(v) {
+    const now = $("steady-now"), recent = $("steady-recent");
+    if (!now || !v.steady) return;
+    now.textContent = ""; recent.textContent = "";
+    const picked = new Set();
+    for (const [d, s] of Object.entries(v.steady)) {
+      const tr = document.createElement("tr");
+      cell(tr, "To " + TOWARDS[d]);
+      cell(tr, s.cars.length ? s.cars.map((c) => c.time).join(", ") : "None yet: cars this way are all unclear");
+      cell(tr, s.mph_s === null ? "–" : (s.mph_s > 0 ? "+" : "") + s.mph_s.toFixed(1));
+      const td = cell(tr, "");
+      if (s.cars.length) button(td, "Clear", () => steady({ clear: d }, "Cleared."));
+      now.appendChild(tr);
+      s.cars.forEach((c) => picked.add(c.id));
+    }
+    for (const r of v.recent) {
+      const tr = document.createElement("tr");
+      cell(tr, r.time);
+      cell(tr, TOWARDS[r.direction]);
+      cell(tr, r.speed_mph === null ? "–" : r.speed_mph.toFixed(1));
+      cell(tr, r.change_raw === null ? "–" : `${r.change_raw > 0 ? "+" : ""}${r.change_raw.toFixed(1)} ± ${r.change_se.toFixed(1)}` + (r.parked ? " (parked car)" : ""));
+      const td = cell(tr, "");
+      if (picked.has(r.id)) button(td, "Unpick", () => steady({ remove: r.id }, "Unpicked."));
+      else if (r.change_raw !== null) button(td, "My steady drive-past", () => steady({ add: r.id }, "Picked."));
+      recent.appendChild(tr);
+    }
   }
 
   async function act(method, url, body, msg) {

@@ -85,4 +85,14 @@
     <span id="recalc-msg" class="muted small"></span>
   </div>
 </section>
+<section class="card" id="steady-card">
+  <h2>Drive-past check: slowing and speeding up</h2>
+  <p class="muted small">Each car is labelled slowing, steady, speeding up or unclear from how its speed changes across the view. A small error in the speed points makes cars driving away look as if they slow down and cars coming closer as if they speed up, so nothing is labelled until you have driven past at a <b>steady speed</b> (cruise control if you can), with <b>no car parked on the road</b>, once in each direction. Then pick your car in the list below: what it showed is taken off every car going the same way, and stored vehicles are recalculated. More than one drive-past each way is averaged. They are re-measured if the speed points change, so there's no need to pick them again.</p>
+  <table class="counts"><thead><tr><th>Direction</th><th>Steady drive-pasts picked</th><th>They show (mph/s)</th><th></th></tr></thead>
+    <tbody id="steady-now"></tbody></table>
+  <h3 class="small" style="margin-top:1rem">Latest daytime vehicles</h3>
+  <table class="counts"><thead><tr><th>Time</th><th>Towards</th><th>Speed (mph)</th><th>Change (mph/s, before correction)</th><th></th></tr></thead>
+    <tbody id="steady-recent"></tbody></table>
+  <p><span id="steady-msg" class="muted small"></span></p>
+</section>
 {% endblock %}

@@ -16,7 +16,7 @@ from fastapi.templating import Jinja2Templates
 
 from . import __version__, config, health as health_check, layout, speedstats, stats, validation
 from .counter import Counter
-from .speed import (BAND_NAMES, Calibration, assess, night_speed, size_check, unpack_night, unpack_track,
+from .speed import (BAND_NAMES, Calibration, assess, motion_of, night_speed, size_check, unpack_night, unpack_track,
                     wheelbase)
 from .store import Store, day_key, period_of
 
@@ -148,16 +148,22 @@ def _mode(mode: str) -> str:
     return mode
 
 
+def _road(road: str) -> str:
+    if road not in speedstats.ROADS:
+        raise HTTPException(400, "road must be any, clear or parked")
+    return road
+
+
 @app.get("/api/speed/day")
-async def api_speed_day(request: Request, date: str | None = None, mode: str = "all") -> dict:
+async def api_speed_day(request: Request, date: str | None = None, mode: str = "all", road: str = "any") -> dict:
     return speedstats.day(request.app.state.store, _parse(stats.parse_day, date, "YYYY-MM-DD"),
-                          _calibrated(request), _mode(mode))
+                          _calibrated(request), _mode(mode), _road(road))
 
 
 @app.get("/api/speed/week")
-async def api_speed_week(request: Request, date: str | None = None, mode: str = "all") -> dict:
+async def api_speed_week(request: Request, date: str | None = None, mode: str = "all", road: str = "any") -> dict:
     return speedstats.week(request.app.state.store, _parse(stats.parse_day, date, "YYYY-MM-DD"),
-                           _calibrated(request), _mode(mode))
+                           _calibrated(request), _mode(mode), _road(road))
 
 
 def _size_since(request: Request) -> float | None:
@@ -185,6 +191,11 @@ def _calibration_view(request: Request) -> dict:
         "size_check": size_check(request.app.state.store.recent_wheelbases(since=_size_since(request)),
                                  cal.correction) if cal else None,
         "size_since": _since_text(_size_since(request)),
+        "steady": {d: {"mph_s": None if lay.steady is None or lay.steady.get(d) is None else round(lay.steady[d], 2),
+                       "cars": [{**c, "time": _clock(request, c["id"])} for c in (lay.steady_cars or {}).get(d, [])]}
+                   for d in layout.DIRECTIONS},
+        "recent": [{**v, "time": datetime.fromtimestamp(v["ts"]).strftime("%d %b %H:%M:%S")}
+                   for v in request.app.state.store.recent_day_vehicles()],
         "night_band": {
             "learned": lay.band.ready,
             "cars": lay.band.cars,
@@ -192,6 +203,11 @@ def _calibration_view(request: Request) -> dict:
             "fallback": settings.night_up,
         },
     }
+
+
+def _clock(request: Request, vid: int) -> str | None:
+    ts = request.app.state.store.vehicle_time(vid)
+    return datetime.fromtimestamp(ts).strftime("%d %b %H:%M:%S") if ts else None
 
 
 def _changed(request: Request) -> dict:
@@ -250,11 +266,13 @@ async def _recalculate(request: Request) -> int:
     lay = request.app.state.counter.layout
     cal = lay.calibration
 
-    def work(track, wheels):
+    def work(track, wheels, direction, parked):
         if "n" in track:  # a night vehicle: its light tracks
             mph, quality = night_speed(cal, unpack_night(track), lambda x: lay.band.car_height(x, settings.night_up))
             return {"speed_mph": mph, "quality": quality, "length_m": None, "wheelbase_m": None}
-        return {**assess(cal, unpack_track(track)), "wheelbase_m": wheelbase(cal, wheels)}
+        boxes = unpack_track(track)
+        return {**assess(cal, boxes), "wheelbase_m": wheelbase(cal, wheels),
+                **motion_of(cal, boxes, (lay.steady or {}).get(direction), direction, parked)}
 
     return await asyncio.to_thread(request.app.state.store.recalculate, work)
 
@@ -288,6 +306,36 @@ async def api_reset_size_check(request: Request) -> dict:
 async def api_reset_speed(request: Request) -> dict:
     request.app.state.store.set_setting(layout.SPEED_KEY, None)
     return _changed(request)
+
+
+@app.put("/api/calibration/steady")
+async def api_set_steady(request: Request) -> dict:
+    """Pick or drop drive-pasts at a steady speed: {"add": id} or {"remove": id}, or
+    {"clear": direction}. Every stored vehicle is then recalculated, since its slowing or
+    speeding up is measured against them (ADR 0010)."""
+    body = await request.json()
+    if not isinstance(body, dict):
+        raise HTTPException(400, "expected add, remove or clear")
+    store: Store = request.app.state.store
+    picked = {d: list(v) for d, v in (store.get_setting(layout.STEADY_KEY) or {}).items()}
+    if "add" in body:
+        found = store.day_tracks([body["add"]])
+        if not found:
+            raise HTTPException(400, "that vehicle has no daytime track")
+        vid, direction, _ = found[0]
+        if vid not in picked.setdefault(direction, []):
+            picked[direction].append(vid)
+    elif "remove" in body:
+        for d in picked:
+            picked[d] = [i for i in picked[d] if i != body["remove"]]
+    elif body.get("clear") in layout.DIRECTIONS:
+        picked[body["clear"]] = []
+    else:
+        raise HTTPException(400, "expected add, remove or clear")
+    store.set_setting(layout.STEADY_KEY, {d: v for d, v in picked.items() if v} or None)
+    request.app.state.counter.reload()
+    n = await _recalculate(request)
+    return {"recalculated": n, **_calibration_view(request)}
 
 
 @app.post("/api/calibration/recalculate")

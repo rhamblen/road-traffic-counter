@@ -20,6 +20,28 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Speed page: "The day, car by car" graph at the top. One dot per timed vehicle at the
+  time it passed and its speed, coloured red slowing, green steady, blue speeding up and
+  grey unclear (vehicles with no label, at night or from before tracks were kept, as grey rings). Labelled cars get a thin line from their
+  speed coming into view to their speed leaving it. Likely Linkway cars are ringed amber and
+  parked-car spells shaded, with the hourly average as a white line and the 30 mph limit
+  dashed. It has the same direction, day/night and road filters as the other charts, and
+  each key toggles its dots. `/api/speed/day` adds `cars` and `blocked_spans`.
+
+- **Slowing, speeding up, the Linkway and parked cars** (ADR 0010). By day each vehicle
+  gets its change of speed across the view (a curve through its wheel-line positions) and a
+  label: slowing, steady, speeding up or unclear, only where the change is clear. A
+  `linkway` guess for the clear cases: "into Linkway" (to Reading Road, slowing, leaving at
+  15 mph or less) or "from Linkway" (to Basingbourne Park, entering at 15 mph or less and
+  speeding up). Everything stays "unclear" until a steady drive-past has been picked for
+  that direction on the Calibrate page (new card listing the latest vehicles); its reading
+  is taken off every car going that way, so a perspective error doesn't pass for braking.
+  Parked cars on the road are now noticed: each daytime vehicle records whether one was
+  there as it passed (`parked`), and spells are stored (`blocked` table). Speed page: Road
+  filter (any / clear / parked car), motion and Linkway counts, and the blocked spells.
+  Vehicles CSV: `parked_car, motion, change_mph_s, entry_mph, exit_mph, linkway,
+  change_raw, change_se`. `PUT /api/calibration/steady` (`add` / `remove` / `clear`);
+  `/api/speed/day|week?road=any|clear|parked`.
 - **Night speeds** from headlights (ADR 0009): each light's centre is followed at every
   frame, dropped to the car's wheel line by the car height learned by day, and fitted as
   by day; the light tracks are stored, so night speeds recalculate too. A night

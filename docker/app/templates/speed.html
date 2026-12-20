@@ -3,7 +3,48 @@
 {% block content %}
 <h1>Speed</h1>
 <p class="muted">How fast vehicles pass on this 30 mph road. By day speeds come from the car's shape; at night from its lights, which is rougher (about ±10–15 %, checked against daylight at dusk and dawn on the <a href="/validation">Validation</a> tab) — choose Daylight or Night to see either alone. Each timed vehicle falls in one band; "not measured" covers vehicles whose track was too short or unsteady to time, and night vehicles from before night speeds. The bars show every vehicle, but every percentage counts timed vehicles only, since the others' speed is unknown. Single readings are about ±5–10 %; the hourly and daily shares are the figures to trust.</p>
+<p class="muted">By day each car is also labelled <b>slowing</b>, <b>steady</b>, <b>speeding up</b> or <b>unclear</b> from how its speed changes across the view (about 6 m, under a second, so one car's figure is rough: only clear changes are labelled). Cars heading to Reading Road that slow hard and leave the view at 15 mph or less are marked <b>likely turning into the Linkway</b>; cars heading to Basingbourne Park that come into view at 15 mph or less and speed up, <b>likely from the Linkway</b> — guesses, never made when a parked car narrowed the road. Every car stays "unclear" until a steady drive-past has been picked for its direction on the <a href="/calibrate">Calibrate</a> page. "Road clear" and "Parked car" count only daytime vehicles since the parked-car check began.</p>
 <p id="uncal" class="notice" hidden>Speeds aren't calibrated yet, so vehicles are counted but not timed. Set the four measured points on the <a href="/calibrate">Calibrate</a> page.</p>
+
+<section class="card" id="cars-card">
+  <div class="chart-head">
+    <h2>The day, car by car</h2>
+    <div class="chart-nav">
+      <button type="button" data-go="prev" aria-label="Previous day">‹</button>
+      <input type="date" aria-label="Choose day">
+      <button type="button" data-go="next" aria-label="Next day">›</button>
+      <button type="button" data-go="now">Today</button>
+    </div>
+  </div>
+  <div class="seg-row">
+    <div class="seg" role="radiogroup" aria-label="Direction">
+      <button type="button" role="radio" data-key="total" aria-checked="true">Both ways</button>
+      <button type="button" role="radio" data-key="to_reading_road" aria-checked="false">To {{ right_name }}</button>
+      <button type="button" role="radio" data-key="to_basingbourne_park" aria-checked="false">To {{ left_name }}</button>
+    </div>
+    <div class="seg" role="radiogroup" aria-label="Day or night">
+      <button type="button" role="radio" data-mode="all" aria-checked="true">Day and night</button>
+      <button type="button" role="radio" data-mode="day" aria-checked="false">Daylight</button>
+      <button type="button" role="radio" data-mode="night" aria-checked="false">Night (headlights)</button>
+    </div>
+    <div class="seg" role="radiogroup" aria-label="Parked car on the road">
+      <button type="button" role="radio" data-road="any" aria-checked="true">Any road</button>
+      <button type="button" role="radio" data-road="clear" aria-checked="false">Road clear</button>
+      <button type="button" role="radio" data-road="parked" aria-checked="false">Parked car</button>
+    </div>
+  </div>
+  <p class="chart-sum"><span class="chart-title muted"></span> <span class="chart-total"></span></p>
+  <div class="legend motion-keys" aria-label="Key: click to show or hide">
+    {% for m, colour in [("slowing", "#eb6263"), ("steady", "#0aac23"), ("speeding up", "#338ced"), ("unclear", "#9aa3af")] %}
+    <button type="button" class="key toggle" data-motion="{{ m }}" aria-pressed="true"><svg width="14" height="14" aria-hidden="true"><circle cx="7" cy="7" r="5" fill="{{ colour }}"/></svg>{{ m | capitalize }}</button>
+    {% endfor %}
+    <button type="button" class="key toggle" data-motion="none" aria-pressed="true"><svg width="14" height="14" aria-hidden="true"><circle cx="7" cy="7" r="4.5" fill="none" stroke="#9aa3af" stroke-width="1.5"/></svg>No label (night, or before tracks were kept)</button>
+    <span class="key time-key"><svg width="14" height="14" aria-hidden="true"><circle cx="7" cy="7" r="5.5" fill="none" stroke="#e8a33d" stroke-width="2"/></svg>Likely Linkway</span>
+    <span class="key time-key"><svg width="14" height="14" aria-hidden="true"><rect x="1" y="1" width="12" height="12" fill="#e8a33d" opacity="0.25"/></svg>Parked car on the road</span>
+  </div>
+  <div class="chart" aria-live="polite"></div>
+  <p class="small muted cars-note">Each dot is one timed vehicle at the time it passed, at its measured speed. A labelled car also has a thin line from the speed it came into view at to the speed it left at, so a line hanging below the dot is a car slowing and one rising above it a car speeding up. Grey rings have no label: night vehicles (timed from their lights) and daytime ones counted before tracks were kept. The white line is each hour's average. The dashed line is the 30 mph limit. Hover over a dot for its details; click a key to hide or show that kind.</p>
+</section>
 
 {% for kind, heading in [("day", "Daily — by hour"), ("week", "Weekly — by day")] %}
 <section class="card speed-card" data-kind="{{ kind }}">
@@ -27,6 +68,11 @@
       <button type="button" role="radio" data-mode="day" aria-checked="false">Daylight</button>
       <button type="button" role="radio" data-mode="night" aria-checked="false">Night (headlights)</button>
     </div>
+    <div class="seg" role="radiogroup" aria-label="Parked car on the road">
+      <button type="button" role="radio" data-road="any" aria-checked="true">Any road</button>
+      <button type="button" role="radio" data-road="clear" aria-checked="false">Road clear</button>
+      <button type="button" role="radio" data-road="parked" aria-checked="false">Parked car</button>
+    </div>
   </div>
   <p class="chart-sum"><span class="chart-title muted"></span> <span class="chart-total"></span></p>
   <div class="share" aria-label="Share in each band"></div>
@@ -36,6 +82,7 @@
     {% endfor %}
   </div>
   <div class="chart" aria-live="polite"></div>
+  <p class="small motion-line"></p>
   <details class="chart-table">
     <summary class="muted">Show as a table</summary>
     <table class="counts"><thead><tr><th>Period</th>{% for b in ["under", "on", "over", "excessive", "unmeasured"] %}<th>{{ band_names[b] }}</th>{% endfor %}<th>Over the limit (% of timed)</th></tr></thead><tbody></tbody></table>
@@ -51,7 +98,7 @@
     <button type="submit">Download CSV</button>
     <a class="muted" href="/download/vehicles.csv">all data</a>
   </form>
-  <p class="muted small">One row per vehicle: <code>time, direction, mode, kind, speed_mph, band, quality, gap_s, px_width, length_m, wheelbase_m</code>. <code>quality</code> says why a vehicle has no speed (<code>night</code>, <code>uncalibrated</code>, <code>short</code>, <code>noisy</code>); <code>gap_s</code> is the seconds since the previous vehicle going the same way, so free-flowing vehicles (gap over ~5 s) can be told from ones held up in traffic. <code>px_width</code> is the vehicle's box width in the picture <code>length_m</code> its rough length and <code>wheelbase_m</code> its wheelbase (by day, when both wheels are found), from the calibration.</p>
+  <p class="muted small">One row per vehicle: <code>time, direction, mode, kind, speed_mph, band, quality, gap_s, px_width, length_m, wheelbase_m, parked_car, motion, change_mph_s, entry_mph, exit_mph, linkway, change_raw, change_se</code>. <code>quality</code> says why a vehicle has no speed (<code>night</code>, <code>uncalibrated</code>, <code>short</code>, <code>noisy</code>); <code>gap_s</code> is the seconds since the previous vehicle going the same way, so free-flowing vehicles (gap over ~5 s) can be told from ones held up in traffic. <code>px_width</code> is the vehicle's box width in the picture <code>length_m</code> its rough length and <code>wheelbase_m</code> its wheelbase (by day, when both wheels are found), from the calibration. By day: <code>parked_car</code> yes/no if a parked car stood on the road as it passed (blank before the check began, and at night); <code>motion</code> slowing / steady / speeding up / unclear; <code>change_mph_s</code> its change of speed in mph per second after the drive-past correction, with <code>entry_mph</code> and <code>exit_mph</code> its speed coming into and leaving the view; <code>linkway</code> "into Linkway" or "from Linkway" when that is likely; <code>change_raw</code> and <code>change_se</code> the change before correction and its uncertainty (one standard error).</p>
 </section>
 <div id="tip" class="tip" hidden></div>
 {% endblock %}

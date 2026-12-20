@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="/static/styles.css?v={{ app_build or app_version }}">
   <script src="/static/app.js?v={{ app_build or app_version }}" defer></script>
 </head>
-<body>
+<body data-right="{{ right_name }}" data-left="{{ left_name }}">
   <header class="topbar">
     <div class="brand">🚗 Road&nbsp;traffic&nbsp;counter</div>
     <nav>

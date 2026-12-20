@@ -13,13 +13,17 @@ from dataclasses import dataclass
 
 from .config import Settings
 from .night import HeadlightBand
-from .speed import Calibration
+from .speed import Calibration, fit_curve, unpack_track, wheel_line_positions
 
 FRAME_W, FRAME_H = 1280, 720
 ROAD_KEY, SPEED_KEY, BAND_KEY = "road", "speed_calibration", "night_band"
 # When the car-size check (and the Validation tab's "since calibration") starts counting:
 # set on saving new speed points (unless stored vehicles are recalculated) and by Reset
 SIZE_SINCE_KEY = "size_check_since"
+# Drive-pasts at a steady speed picked on the Calibrate page: {direction: [vehicle ids]}.
+# Kept as vehicles, not figures, so a new calibration re-measures them too (ADR 0010).
+STEADY_KEY = "steady_cars"
+DIRECTIONS = ("to_reading_road", "to_basingbourne_park")
 # Detection area round a road outline set on the page: room for car bodies above the
 # wheels and for a whole car beyond each end, so its direction and speed can be read
 PAD_X, PAD_UP, PAD_DOWN = 60, 160, 20
@@ -61,6 +65,26 @@ class Layout:
     calibration_error: str | None
     band: HeadlightBand
     night_ups: list[int]                   # night band height at each road corner (px)
+    steady: dict | None = None             # direction -> mph/s a steady car showed, or None
+    steady_cars: dict | None = None        # direction -> [{"id", "change"}] picked drive-pasts
+
+
+def steady_from(cal: Calibration | None, store) -> tuple[dict, dict]:
+    """What the picked steady drive-pasts show with this calibration: for each direction the
+    average change of speed (mph/s) and each car's own figure."""
+    picked = store.get_setting(STEADY_KEY) or {}
+    steady = {d: None for d in DIRECTIONS}
+    cars = {d: [] for d in DIRECTIONS}
+    if cal is None:
+        return steady, cars
+    for vid, direction, track in store.day_tracks([i for d in DIRECTIONS for i in picked.get(d, [])]):
+        f = fit_curve(wheel_line_positions(cal, unpack_track(track)), cal.correction)
+        if f is not None and direction in cars and vid in picked.get(direction, []):
+            cars[direction].append({"id": vid, "change": round(f["change"], 2), "se": round(f["se"], 2)})
+    for d in DIRECTIONS:
+        if cars[d]:
+            steady[d] = sum(c["change"] for c in cars[d]) / len(cars[d])
+    return steady, cars
 
 
 def load(settings: Settings, store) -> Layout:
@@ -80,4 +104,5 @@ def load(settings: Settings, store) -> Layout:
         except (ValueError, KeyError, TypeError) as e:
             err = str(e)
     band = HeadlightBand(store.get_setting(BAND_KEY))
-    return Layout(road, source, crop, cal, raw, err, band, band.ups(road, settings.night_up))
+    steady, cars = steady_from(cal, store)
+    return Layout(road, source, crop, cal, raw, err, band, band.ups(road, settings.night_up), steady, cars)

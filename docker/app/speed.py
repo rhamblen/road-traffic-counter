@@ -457,3 +457,109 @@ def size_check(values: list[float], correction: float, reference: float = TYPICA
     pct = (correction * reference / med - 1) * 100
     return {"cars": len(values), "median_m": round(med, 2), "reference_m": reference,
             "suggested_pct": round(max(-30.0, min(30.0, pct)), 1)}
+
+
+# ------------------------------------------------------------------ slowing and speeding up
+# ADR 0010. Each car's change of speed across the view, from a curve (not a straight line)
+# fitted through the same wheel-line positions. A car is seen for only about 0.6 s, so one
+# car's figure is good to only about ±3-4 mph/s, and an error in the calibration's
+# perspective makes cars driving away look as if they slow down and cars coming closer as
+# if they speed up. So nothing is labelled until a drive-past at a steady speed, with the
+# road clear, has been picked for that direction on the Calibrate page: what that steady
+# car showed is taken off every car going the same way.
+MOTION_MIN_SAMPLES = 8    # clear frames needed to fit a curve
+STEADY_LIMIT = 2.0        # mph/s: lifting off the accelerator loses about 1; more is braking
+LINKWAY_MPH = 15.0        # mph: slow enough to be turning into or out of the Linkway
+MOTIONS = ["slowing", "steady", "speeding up", "unclear"]
+MOTION_NAMES = {"slowing": "Slowing", "steady": "Steady", "speeding up": "Speeding up",
+                "unclear": "Unclear"}
+
+
+def fit_curve(pts: list[tuple[float, float]], scale: float) -> dict | None:
+    """Change of speed of a car from (time, m along the road) points, before any steady-car
+    correction: {"change": mph/s (+ speeding up, - slowing), "se": its standard error,
+    "mid": mph halfway, "t0", "tm", "t1": first, middle and last times}. None if too few
+    points or a degenerate fit. scale turns m/s into mph (the calibration's correction)."""
+    if len(pts) < MOTION_MIN_SAMPLES:
+        return None
+    t0, t1 = pts[0][0], pts[-1][0]
+    tm = (t0 + t1) / 2
+    ts = [t - tm for t, _ in pts]
+    us = [u for _, u in pts]
+    n = len(ts)
+    s = [sum(t ** k for t in ts) for k in range(5)]
+    su = [sum(u * t ** k for t, u in zip(ts, us)) for k in range(3)]
+    try:
+        a, b, c = _solve([[s[0], s[1], s[2]], [s[1], s[2], s[3]], [s[2], s[3], s[4]]], su)
+    except (ZeroDivisionError, ValueError):
+        return None
+    resid = [u - (a + b * t + c * t * t) for t, u in zip(ts, us)]
+    var = sum(r * r for r in resid) / max(1, n - 3)
+    # Standard error of c: the scatter over the part of t² that a straight line can't explain
+    mt = s[1] / n
+    stt = sum((t - mt) ** 2 for t in ts)
+    q = [t * t for t in ts]
+    mq = sum(q) / n
+    if stt <= 0:
+        return None
+    bq = sum((t - mt) * (x - mq) for t, x in zip(ts, q)) / stt
+    sqq = sum((x - mq - bq * (t - mt)) ** 2 for t, x in zip(ts, q))
+    if sqq <= 0 or b == 0:
+        return None
+    sign = 1 if b > 0 else -1           # which way along the road it travels
+    k = MS_TO_MPH * scale
+    return {"change": 2 * c * sign * k, "se": 2 * math.sqrt(var / sqq) * k, "mid": abs(b) * k,
+            "t0": t0, "tm": tm, "t1": t1}
+
+
+def classify(change: float, se: float) -> str:
+    """slowing / speeding up only when the change is past STEADY_LIMIT and clearly on that
+    side of zero; steady only when it is small and measured well enough to say so."""
+    if change <= -STEADY_LIMIT and change + 2 * se < 0:
+        return "slowing"
+    if change >= STEADY_LIMIT and change - 2 * se > 0:
+        return "speeding up"
+    if abs(change) < STEADY_LIMIT and se <= STEADY_LIMIT / 2:
+        return "steady"
+    return "unclear"
+
+
+def linkway(direction: str, motion: str | None, entry: float | None, exit_: float | None,
+            parked: bool | None) -> str | None:
+    """A guess, for the clear cases only: a car heading to Reading Road that slows hard and
+    leaves the view slowly is probably turning into the Linkway; one heading to Basingbourne
+    Park that comes into view slowly and speeds up probably came out of it. Never when a
+    parked car narrowed the road (that slows everyone)."""
+    if parked or entry is None or exit_ is None:
+        return None
+    if direction == "to_reading_road" and motion == "slowing" and exit_ <= LINKWAY_MPH:
+        return "into Linkway"
+    if direction == "to_basingbourne_park" and motion == "speeding up" and entry <= LINKWAY_MPH:
+        return "from Linkway"
+    return None
+
+
+def motion_of(cal: Calibration | None, boxes: list[tuple[float, float, float, float]],
+              steady: float | None, direction: str, parked: bool | None) -> dict:
+    """Everything about a day vehicle's change of speed. steady is what a steady car going
+    the same way showed (mph/s), or None if no drive-past has been picked yet: then only the
+    raw figure is kept and the car is "unclear"."""
+    out = {"change_raw": None, "change_mph_s": None, "change_se": None, "entry_mph": None,
+           "exit_mph": None, "motion": None, "linkway": None}
+    if cal is None:
+        return out
+    f = fit_curve(wheel_line_positions(cal, boxes), cal.correction)
+    if f is None:
+        out["motion"] = "unclear"
+        return out
+    out["change_raw"], out["change_se"] = round(f["change"], 2), round(f["se"], 2)
+    if steady is None:
+        out["motion"] = "unclear"
+        return out
+    change = f["change"] - steady
+    half = (f["t1"] - f["t0"]) / 2
+    entry, exit_ = f["mid"] - change * half, f["mid"] + change * half
+    out.update(change_mph_s=round(change, 2), entry_mph=round(entry, 1), exit_mph=round(exit_, 1),
+               motion=classify(change, f["se"]))
+    out["linkway"] = linkway(direction, out["motion"], entry, exit_, parked)
+    return out

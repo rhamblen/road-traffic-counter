@@ -180,3 +180,13 @@ label.check { display: flex; align-items: center; gap: 0.4rem; margin-top: 0.6re
 .val-tiles .detail { margin-top: 0.25rem; line-height: 1.4; }
 
 .seg-row { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; }
+
+/* --- Speed page: the day, car by car ------------------------------------ */
+.legend button.key.toggle { background: transparent; border: 1px solid transparent; padding: 0.1rem 0.4rem; color: var(--text); font: inherit; }
+.legend button.key.toggle:hover { border-color: var(--border); }
+.legend button.key.toggle[aria-pressed="false"] { opacity: 0.4; text-decoration: line-through; }
+.bars .limit { stroke: var(--text); stroke-width: 1; stroke-dasharray: 6 4; opacity: 0.7; }
+.bars .limit-label { fill: var(--muted); font-size: 11px; }
+.bars .hour-avg { fill: none; stroke: var(--text); stroke-width: 2; opacity: 0.85; }
+.bars .car { cursor: pointer; }
+.bars .car:focus { outline: none; stroke: var(--text); stroke-width: 2; }

@@ -20,9 +20,9 @@ from . import layout as layout_mod
 from .config import Settings
 from .store import LEFT, RIGHT, Store, period_of
 from .night import LightFinder, LightTracker, ModeSwitch, is_infrared
-from .speed import FrameClock, assess, night_speed, pack_night, pack_track, wheelbase
+from .speed import FrameClock, assess, motion_of, night_speed, pack_night, pack_track, wheelbase
 from .wheels import WheelFinder, snapshot
-from .tracking import Tracker
+from .tracking import BlockWatch, Tracker
 
 log = logging.getLogger("counter")
 
@@ -131,6 +131,7 @@ class Counter:
         lights = LightTracker()
         clock = FrameClock()
         last_pass: dict[str, float] = {}
+        watch = BlockWatch()
         band_new = 0
         finder_w = WheelFinder(self.s.wheel_model)
         snaps: dict = {}     # track id -> clearest picture of that car so far
@@ -205,6 +206,11 @@ class Counter:
                         dets.append((tid, bx1 + x0, by1 + y0, bx2 + x0, by2 + y0, VEHICLES.get(cls)))
             # Day tracks still open at dusk close by timeout, so always update the tracker
             finished += tracker.update(now, dets)
+            # Parked cars only show by day; at night nothing is known about them
+            spell = watch.update(now, self.mode == "day" and tracker.parked_on_road(now))
+            if spell is not None:
+                self.store.add_blocked(*spell)
+                log.info("road clear again after a parked car (%.0f s)", spell[1] - spell[0])
             # Keep each car's clearest picture (box nearest the middle and clear of the
             # area's sides) for finding its wheels when it has passed
             middle = (x0 + x1) / 2
@@ -221,7 +227,7 @@ class Counter:
                 self.store.add(period_of(when), direction)
                 samples = getattr(passed, "samples", None)
                 track, px, length, kind = None, None, None, getattr(passed, "kind", None)
-                wheels, wb = None, None
+                wheels, wb, parked, motion = None, None, None, None
                 if samples is None:  # a night vehicle, seen by its lights
                     mid = first_seen
                     lights_seen = getattr(passed, "lights", None) or []
@@ -232,6 +238,9 @@ class Counter:
                     r = assess(lay.calibration, passed.boxes)
                     mph, quality, px, length = r["speed_mph"], r["quality"], r["px_width"], r["length_m"]
                     track = pack_track(passed.boxes)
+                    parked = watch.during(passed.first, passed.last)
+                    motion = motion_of(lay.calibration, passed.boxes, (lay.steady or {}).get(direction),
+                                       direction, parked)
                     snap = snaps.pop(getattr(passed, "tid", None), None)
                     if kind == "car" and snap is not None:
                         try:
@@ -249,7 +258,7 @@ class Counter:
                 gap = mid - prev if prev is not None and 0 <= mid - prev <= GAP_LIMIT else None
                 last_pass[direction] = mid
                 self.store.add_vehicle(first_seen, direction, self.mode if samples is None else "day",
-                                       mph, quality, gap, px, length, track, kind, wheels, wb)
+                                       mph, quality, gap, px, length, track, kind, wheels, wb, parked, motion)
                 name = self.s.right_name if sign > 0 else self.s.left_name
                 self.last_vehicle = {"time": when.strftime("%H:%M:%S"), "towards": name, "mph": mph,
                                      "length_m": length, "kind": kind, "wheelbase_m": wb}
