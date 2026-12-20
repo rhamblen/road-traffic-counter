@@ -2,7 +2,7 @@
 {% block title %}Speed · Road traffic counter{% endblock %}
 {% block content %}
 <h1>Speed</h1>
-<p class="muted">How fast vehicles pass on this 30 mph road, in daylight. Each timed vehicle falls in one band; "not measured" covers night (not timed yet), and tracks too short or unsteady to time. The bars show every vehicle, but every percentage counts timed vehicles only, since the others' speed is unknown. Single readings are about ±5–10 %; the hourly and daily shares are the figures to trust.</p>
+<p class="muted">How fast vehicles pass on this 30 mph road. By day speeds come from the car's shape; at night from its lights, which is rougher (about ±10–15 %, checked against daylight at dusk and dawn on the <a href="/validation">Validation</a> tab) — choose Daylight or Night to see either alone. Each timed vehicle falls in one band; "not measured" covers vehicles whose track was too short or unsteady to time, and night vehicles from before night speeds. The bars show every vehicle, but every percentage counts timed vehicles only, since the others' speed is unknown. Single readings are about ±5–10 %; the hourly and daily shares are the figures to trust.</p>
 <p id="uncal" class="notice" hidden>Speeds aren't calibrated yet, so vehicles are counted but not timed. Set the four measured points on the <a href="/calibrate">Calibrate</a> page.</p>
 
 {% for kind, heading in [("day", "Daily — by hour"), ("week", "Weekly — by day")] %}
@@ -16,10 +16,17 @@
       <button type="button" data-go="now">{{ "Today" if kind == "day" else "This week" }}</button>
     </div>
   </div>
-  <div class="seg" role="radiogroup" aria-label="Direction">
-    <button type="button" role="radio" data-key="total" aria-checked="true">Both ways</button>
-    <button type="button" role="radio" data-key="to_reading_road" aria-checked="false">To {{ right_name }}</button>
-    <button type="button" role="radio" data-key="to_basingbourne_park" aria-checked="false">To {{ left_name }}</button>
+  <div class="seg-row">
+    <div class="seg" role="radiogroup" aria-label="Direction">
+      <button type="button" role="radio" data-key="total" aria-checked="true">Both ways</button>
+      <button type="button" role="radio" data-key="to_reading_road" aria-checked="false">To {{ right_name }}</button>
+      <button type="button" role="radio" data-key="to_basingbourne_park" aria-checked="false">To {{ left_name }}</button>
+    </div>
+    <div class="seg" role="radiogroup" aria-label="Day or night">
+      <button type="button" role="radio" data-mode="all" aria-checked="true">Day and night</button>
+      <button type="button" role="radio" data-mode="day" aria-checked="false">Daylight</button>
+      <button type="button" role="radio" data-mode="night" aria-checked="false">Night (headlights)</button>
+    </div>
   </div>
   <p class="chart-sum"><span class="chart-title muted"></span> <span class="chart-total"></span></p>
   <div class="share" aria-label="Share in each band"></div>

@@ -23,6 +23,10 @@ Lights are followed across frames by nearest x. A light track that moved at leas
 MIN_TRAVEL px across in at least MIN_FRAMES frames is a vehicle; light tracks moving the
 same way at the same time (one car's headlights and reflections) are one vehicle.
 
+For speed (speed.night_speed) each light keeps its centre (time, x, y) at every frame;
+every frame is processed at night (the GPU detector isn't used then), so a light passing
+gives 15-25 positions.
+
 The track logic (LightTracker, ModeSwitch) is plain Python so it can be tested without
 OpenCV; the picture functions import OpenCV and numpy only when called.
 """
@@ -31,6 +35,7 @@ from __future__ import annotations
 
 from collections import deque
 from dataclasses import dataclass, field
+from typing import NamedTuple
 
 from .tracking import MIN_TRAVEL
 
@@ -39,14 +44,14 @@ BRIGHT = 210          # grey level of a light (0-255)
 MIN_SPOT = 20         # px area of a light spot, after a 5x5 dilation
 MAX_SPOT_W = 80       # px wider than this is a lit kerb or hedge, not a light
 MERGE_X = 25          # px across: spots closer than this are one light
-MAX_JUMP = 45         # px a light can move between processed frames (15 fps)
+MAX_JUMP = 45         # px a light can move between processed frames
 LIGHT_GAP = 0.7       # s unseen before a light track ends
 MIN_FRAMES = 4
 GROUP_SLACK = 0.2     # s: light tracks this close in time, same direction, are one vehicle
 MONO_SPREAD = 3.0     # colour-channel spread below this is a black-and-white picture
 MODE_HOLD = 10.0      # s a new mode must persist before switching
-BG_HISTORY = 450      # frames (30 s) the background model remembers
-BG_WARMUP = 30        # frames after switching to night before lights are looked for
+BG_HISTORY = 900      # frames (30 s at 30 fps) the background model remembers
+BG_WARMUP = 60        # frames (2 s) after switching to night before lights are looked for
 HEADLIGHT_SHARE = 0.7 # night band height as a share of a car's box height (lights ~0.6-0.7 m
                       # up a ~1.5 m car, plus room for the far lane)
 BAND_BIN = 20         # px across: car heights are kept per strip this wide
@@ -100,6 +105,10 @@ class HeadlightBand:
         up = round(HEADLIGHT_SHARE * hs[len(hs) // 2])
         return max(BAND_LIMITS[0], min(BAND_LIMITS[1], up))
 
+    def car_height(self, x: float, fallback_up: int) -> float:
+        """A typical car's box height (px) at x, for dropping a light to road level."""
+        return (self.up_at(x) or fallback_up) / HEADLIGHT_SHARE
+
     def ups(self, road: list[tuple[int, int]], fallback: int) -> list[int]:
         """The band height at each road corner (fallback until learned)."""
         return [self.up_at(x) or fallback for x, _ in road]
@@ -145,6 +154,8 @@ class Light:
     last: float
     xs: list[float] = field(default_factory=list)
     y: float = 0.0
+    # (time, x, y) of the light's centre at every frame it was seen, for its speed
+    pts: list[tuple[float, float, float]] = field(default_factory=list)
 
     @property
     def move(self) -> float:
@@ -159,6 +170,16 @@ class _Vehicle:
     first: float
     last: float
     sign: int
+    lights: list[list[tuple[float, float, float]]] = field(default_factory=list)
+
+
+class NightPassed(NamedTuple):
+    """A vehicle counted by its lights: indexes 0 and 1 are (first_seen, direction) as for
+    a day vehicle; `lights` holds each of its light tracks' (time, x, y) points."""
+    first: float
+    sign: int
+    last: float = 0.0
+    lights: list = []
 
 
 class LightTracker:
@@ -172,10 +193,11 @@ class LightTracker:
         """Positions of the lights seen in the latest frame, for the live picture."""
         return [(t.xs[-1], t.y) for t in self.lights.values() if t.last == self._now]
 
-    def update(self, now: float, spots: list[tuple[float, float]]) -> list[tuple[float, int]]:
+    def update(self, now: float, spots: list[tuple[float, float]]) -> list[NightPassed]:
         """spots: merged lights (x, y) in frame coordinates for this frame.
 
-        Returns the vehicles finished as (first_seen_time, direction), +1 for left-to-right.
+        Returns the vehicles finished (NightPassed: first_seen_time, direction, ...),
+        direction +1 for left-to-right.
         """
         self._now = now
         used: set[int] = set()
@@ -186,16 +208,17 @@ class LightTracker:
                 used.add(best[1])
                 t.xs.append(spots[best[1]][0])
                 t.y = spots[best[1]][1]
+                t.pts.append((now, *spots[best[1]]))
                 t.last = now
             elif now - t.last > LIGHT_GAP:
                 self._close(self.lights.pop(tid))
         for j, (x, y) in enumerate(spots):
             if j not in used:
-                self.lights[self._next] = Light(first=now, last=now, xs=[x], y=y)
+                self.lights[self._next] = Light(first=now, last=now, xs=[x], y=y, pts=[(now, x, y)])
                 self._next += 1
         return self._release(now)
 
-    def flush(self, now: float) -> list[tuple[float, int]]:
+    def flush(self, now: float) -> list[NightPassed]:
         """Close everything (switching back to day)."""
         for tid in list(self.lights):
             self._close(self.lights.pop(tid))
@@ -208,16 +231,17 @@ class LightTracker:
         for v in self._pending:
             if v.sign == sign and t.first <= v.last + GROUP_SLACK and v.first <= t.last + GROUP_SLACK:
                 v.first, v.last = min(v.first, t.first), max(v.last, t.last)
+                v.lights.append(t.pts)
                 return
-        self._pending.append(_Vehicle(t.first, t.last, sign))
+        self._pending.append(_Vehicle(t.first, t.last, sign, [t.pts]))
 
-    def _release(self, now: float, force: bool = False) -> list[tuple[float, int]]:
+    def _release(self, now: float, force: bool = False) -> list[NightPassed]:
         """A vehicle is final once no open light track could still join it."""
         done, keep = [], []
         for v in self._pending:
             joinable = any(t.first <= v.last + GROUP_SLACK for t in self.lights.values())
             if force or (now - v.last > LIGHT_GAP + GROUP_SLACK and not joinable):
-                done.append((v.first, v.sign))
+                done.append(NightPassed(v.first, v.sign, v.last, v.lights))
             else:
                 keep.append(v)
         self._pending = keep

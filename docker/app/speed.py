@@ -167,6 +167,7 @@ class Calibration:
     h: list[list[float]]                  # picture -> ground
     correction: float = 1.0               # multiply speeds by this (from drive-past checks)
     check: dict | None = None
+    night_correction: float = 1.0         # and night (headlight) speeds by this as well
 
     @classmethod
     def from_dict(cls, d: dict) -> "Calibration":
@@ -178,7 +179,10 @@ class Calibration:
         pct = float(d.get("correction_pct") or 0)
         if not -30 <= pct <= 30:
             raise ValueError("the speed correction must be between -30 % and +30 %")
-        cal = cls(pts, ground, h, 1 + pct / 100, check)
+        npct = float(d.get("night_correction_pct") or 0)
+        if not -30 <= npct <= 30:
+            raise ValueError("the night speed correction must be between -30 % and +30 %")
+        cal = cls(pts, ground, h, 1 + pct / 100, check, 1 + npct / 100)
         # The picture points must map back onto themselves (a sanity check of the maths)
         for (x, y), g in zip(pts, ground):
             if math.dist(cal.to_ground(x, y), g) > 0.05:
@@ -331,6 +335,56 @@ def pack_track(boxes: list[tuple[float, float, float, float]]) -> dict | None:
 def unpack_track(track: dict) -> list[tuple[float, float, float, float]]:
     t0 = float(track["t0"])
     return [(t0 + ms / 1000, float(x1), float(x2), float(y2)) for ms, x1, x2, y2 in track["f"]]
+
+
+# ------------------------------------------------------------------ night speeds
+# A headlight's centre sits about 0.65 m up a car about 1.5 m tall: this share of the car's
+# height in the picture above its wheel line. The car's height there is learned by day
+# (night.HeadlightBand). The dusk and dawn check on the Validation tab compares night
+# speeds with day speeds either side of the switch; the night correction adjusts for it.
+LIGHT_SHARE = 0.43
+
+
+def night_speed(cal: Calibration | None, lights: list[list[tuple[float, float, float]]],
+                car_height_at) -> tuple[float | None, str]:
+    """Speed in mph of a vehicle seen only by its lights, and how it went (as measure()).
+
+    Each light track's centre is dropped onto the car's wheel line (LIGHT_SHARE of the car's
+    height at that point, car_height_at(x) px) before it is turned into metres along the
+    road, as by day. The vehicle's speed is the average of its lights that give one (a car's
+    headlights, side lights and reflections all move with it)."""
+    if cal is None:
+        return None, "uncalibrated"
+    speeds, why = [], "short"
+    for pts in lights:
+        along = []
+        for t, x, y in pts:
+            try:
+                along.append((t, cal.to_ground(x, y + LIGHT_SHARE * car_height_at(x))[0]))
+            except ValueError:
+                continue
+        mph, q = measure_along(cal, along)
+        if mph is not None:
+            speeds.append(mph)
+        elif q == "noisy":
+            why = "noisy"
+    if not speeds:
+        return None, why
+    return round(sum(speeds) / len(speeds) * cal.night_correction, 1), "ok"
+
+
+def pack_night(lights: list[list[tuple[float, float, float]]]) -> dict | None:
+    """A night vehicle's light tracks, compact: {"t0", "n": [[[ms, x, y], ...], ...]}."""
+    if not lights or not any(lights):
+        return None
+    t0 = min(pts[0][0] for pts in lights if pts)
+    return {"t0": round(t0, 3),
+            "n": [[[round((t - t0) * 1000), round(x, 1), round(y, 1)] for t, x, y in pts] for pts in lights]}
+
+
+def unpack_night(track: dict) -> list[list[tuple[float, float, float]]]:
+    t0 = float(track["t0"])
+    return [[(t0 + ms / 1000, float(x), float(y)) for ms, x, y in pts] for pts in track["n"]]
 
 
 def _median(values: list[float]) -> float:

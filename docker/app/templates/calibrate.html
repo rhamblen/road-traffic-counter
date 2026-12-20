@@ -57,6 +57,7 @@
     <label>B–D (across) <input type="number" step="0.01" min="0" id="d-bd"> m</label>
     <label>A–D (diagonal, check) <input type="number" step="0.01" min="0" id="d-ad"> m</label>
     <label>Correction <input type="number" step="0.1" min="-30" max="30" id="d-corr"> %</label>
+    <label>Night correction <input type="number" step="0.1" min="-30" max="30" id="d-ncorr"> %</label>
   </div>
   <p class="muted small">Leave the diagonal blank if you didn't measure it: the two kerbs are then taken as parallel. C–D can be longer than A–B — the far kerb is further away, so the same width of picture covers more road. Correction stays at 0 until drive-past checks at a known speed show a consistent error (e.g. reading 5 % high → −5).</p>
   <div class="controls">
@@ -78,7 +79,7 @@
   </div>
   <p class="muted small">Saving new speed points starts the check again, so it only uses cars measured with them — unless "also recalculate" is ticked, which re-measures the stored cars too. Reset starts it again by hand.</p>
   <h2 style="margin-top:1rem">Recalculate stored vehicles</h2>
-  <p class="muted small">Every vehicle timed since this version keeps its track (box positions and times, no picture), so after changing the calibration or the correction its speed and length can be worked out again. Vehicles from before, and night vehicles, keep what they have.</p>
+  <p class="muted small">Every vehicle timed since this version keeps its track (box positions and times, no picture), so after changing the calibration or the correction its speed and length can be worked out again; night vehicles keep their light tracks, so theirs can too. Vehicles from before tracks were kept keep what they have. The night correction applies to headlight speeds only, on top of the correction: set it from the dusk and dawn check on the Validation tab.</p>
   <div class="controls">
     <button type="button" id="recalc">Recalculate with the saved calibration</button>
     <span id="recalc-msg" class="muted small"></span>

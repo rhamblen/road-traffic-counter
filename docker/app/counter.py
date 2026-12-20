@@ -20,7 +20,7 @@ from . import layout as layout_mod
 from .config import Settings
 from .store import LEFT, RIGHT, Store, period_of
 from .night import LightFinder, LightTracker, ModeSwitch, is_infrared
-from .speed import FrameClock, assess, pack_track, wheelbase
+from .speed import FrameClock, assess, night_speed, pack_night, pack_track, wheelbase
 from .wheels import WheelFinder, snapshot
 from .tracking import Tracker
 
@@ -28,10 +28,10 @@ log = logging.getLogger("counter")
 
 VEHICLES = {2: "car", 5: "bus", 7: "van/lorry"}  # COCO classes
 MIN_CONF = 0.30
-# By day every frame is used (a car is in view for only about a second, and speed needs
-# as many positions as possible). At night every 2nd frame: night.py is tuned for 15 fps.
+# Every frame is used, day and night: a car is in view for only about a second, and speed
+# needs as many positions as possible (at night the GPU detector isn't used at all).
 DAY_EVERY = 1
-NIGHT_EVERY = 2
+NIGHT_EVERY = 1
 GAP_LIMIT = 600.0  # s: a longer gap since the previous vehicle the same way is not recorded
 BAND_SAVE_EVERY = 10  # cars between saves of the learned night band
 
@@ -222,8 +222,12 @@ class Counter:
                 samples = getattr(passed, "samples", None)
                 track, px, length, kind = None, None, None, getattr(passed, "kind", None)
                 wheels, wb = None, None
-                if samples is None:  # a night (headlight) vehicle: no speed yet
-                    mph, quality, mid = None, "night", first_seen
+                if samples is None:  # a night vehicle, seen by its lights
+                    mid = first_seen
+                    lights_seen = getattr(passed, "lights", None) or []
+                    mph, quality = night_speed(lay.calibration, lights_seen,
+                                               lambda x: lay.band.car_height(x, self.s.night_up))
+                    track = pack_night(lights_seen)
                 else:
                     r = assess(lay.calibration, passed.boxes)
                     mph, quality, px, length = r["speed_mph"], r["quality"], r["px_width"], r["length_m"]

@@ -115,3 +115,52 @@ def build(store: Store, period: str = "7d", today: date | None = None, since: fl
         "left_out": others,
         "recent": recent,
     }
+
+
+# ------------------------------------------------------------------ dusk and dawn check
+SWITCH_WINDOW = 45 * 60   # s either side of the camera's day/night switch
+SWITCH_MIN_CARS = 5       # timed vehicles needed on each side
+SWITCH_DAYS = 14
+
+
+def _median_speed(rows: list[dict]) -> float | None:
+    v = [r["speed_mph"] for r in rows if r["speed_mph"] is not None]
+    return round(statistics.median(v), 1) if len(v) >= SWITCH_MIN_CARS else None
+
+
+def switches(store: Store, night_correction: float = 1.0, today: date | None = None) -> dict:
+    """Night (headlight) speeds against day speeds either side of each switch.
+
+    Around dusk and dawn the traffic is much the same just before and just after the
+    camera switches between colour and infrared, so the middle speed timed by day just
+    before should match the middle speed timed by lights just after (and the other way at
+    dawn). If night reads consistently lower or higher, the night correction (applied on
+    top of the speed calibration) should change by that share."""
+    today = today or date.today()
+    first = today - timedelta(days=SWITCH_DAYS - 1)
+    rows = [r for r in store.vehicles(f"{first:%y%m%d}", f"{today:%y%m%d}")]
+    out, ratios = [], []
+    for i in range(1, len(rows)):
+        a, b = rows[i - 1], rows[i]
+        if a["mode"] == b["mode"]:
+            continue
+        at = b["ts"]
+        kind = "dusk" if b["mode"] == "night" else "dawn"
+        before = [r for r in rows if at - SWITCH_WINDOW <= r["ts"] < at and r["mode"] == a["mode"]]
+        after = [r for r in rows if at <= r["ts"] < at + SWITCH_WINDOW and r["mode"] == b["mode"]]
+        day_rows, night_rows = (before, after) if kind == "dusk" else (after, before)
+        d, n = _median_speed(day_rows), _median_speed(night_rows)
+        diff = round((n / d - 1) * 100, 1) if d and n else None
+        if diff is not None:
+            ratios.append(d / n)
+        out.append({"date": datetime.fromtimestamp(at).strftime("%a %d %b"),
+                    "time": datetime.fromtimestamp(at).strftime("%H:%M"), "kind": kind,
+                    "day_mph": d, "day_cars": len([r for r in day_rows if r["speed_mph"] is not None]),
+                    "night_mph": n, "night_cars": len([r for r in night_rows if r["speed_mph"] is not None]),
+                    "night_off_pct": diff})
+    suggested = None
+    if len(ratios) >= 2:
+        r = statistics.median(ratios)
+        suggested = round(max(-30.0, min(30.0, (night_correction * r - 1) * 100)), 1)
+    return {"switches": list(reversed(out)), "compared": len(ratios), "suggested_night_pct": suggested,
+            "night_correction_pct": round((night_correction - 1) * 100, 1)}

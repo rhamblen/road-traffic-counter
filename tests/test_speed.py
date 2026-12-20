@@ -266,3 +266,26 @@ def test_wheel_pair_picking():
              (180, 129, 5, 0.8)]                         # too small
     assert pick_pair(finds, box) == [(140, 128), (250, 110)]
     assert pick_pair([(140, 128, 30, 0.4)], box) is None
+
+
+def test_night_speed_from_lights_dropped_to_road():
+    from app.speed import LIGHT_SHARE, apply, invert, night_speed, pack_night, unpack_night
+    cal = _road_climbing_right()
+    inv = invert(cal.h)
+    car_h = 70.0
+    lights = []
+    for along_off in (0.3, 3.9):          # a car's head and side light, 30 mph, 30 fps
+        pts = []
+        for i in range(20):
+            t = i / 30
+            x, y = apply(inv, -2 + along_off + 13.4 * t, 1.5)   # on the wheel line
+            pts.append((t, x, y - LIGHT_SHARE * car_h))          # the light, above it
+        lights.append(pts)
+    mph, q = night_speed(cal, lights, lambda x: car_h)
+    assert q == "ok" and abs(mph - 30) < 1.0
+    back = unpack_night(pack_night(lights))
+    assert len(back) == 2 and abs(back[1][5][1] - lights[1][5][1]) < 0.1
+    assert night_speed(cal, [lights[0][:3]], lambda x: car_h) == (None, "short")
+    assert night_speed(None, lights, lambda x: car_h) == (None, "uncalibrated")
+    cal.night_correction = 1.1
+    assert abs(night_speed(cal, lights, lambda x: car_h)[0] - 33) < 1.2

@@ -20,6 +20,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **Night speeds** from headlights (ADR 0009): each light's centre is followed at every
+  frame, dropped to the car's wheel line by the car height learned by day, and fitted as
+  by day; the light tracks are stored, so night speeds recalculate too. A night
+  correction (%) on the Calibrate page; a dusk and dawn check on the Validation tab
+  compares night and daylight speeds either side of each switch and suggests it. Speed
+  page: Day and night / Daylight / Night filter. Night now processes every frame.
 - **Wheelbase** for each car by day (`wheelbase_m`, and the wheel contact points): YOLOE
   prompt-free finds the near-side wheels on the car's clearest picture. The size check
   and the Validation tab now compare the middle wheelbase with a typical 2.7 m; length is

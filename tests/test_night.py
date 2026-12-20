@@ -39,12 +39,12 @@ def test_merge_spots():
 
 def test_light_left_to_right_counts_once():
     got = run(sweep(70, 350))
-    assert [d for _, d in got] == [1]
+    assert [v.sign for v in got] == [1]
 
 
 def test_light_right_to_left():
     got = run(sweep(350, 70))
-    assert [d for _, d in got] == [-1]
+    assert [v.sign for v in got] == [-1]
 
 
 def test_headlight_and_reflection_are_one_vehicle():
@@ -56,13 +56,13 @@ def test_headlight_and_reflection_are_one_vehicle():
 def test_two_cars_a_few_seconds_apart():
     gap = [[] for _ in range(30)]
     got = run(sweep(70, 350) + gap + sweep(70, 350))
-    assert [d for _, d in got] == [1, 1]
+    assert [v.sign for v in got] == [1, 1]
 
 
 def test_cars_passing_each_other():
     frames = [[(70 + i * 16, 110), (350 - i * 16, 120)] for i in range(8)]
     got = run(frames)
-    assert sorted(d for _, d in got) == [-1, 1]
+    assert sorted(v.sign for v in got) == [-1, 1]
 
 
 def test_still_light_not_counted():
@@ -139,4 +139,11 @@ def test_finder_sees_a_moving_light_not_a_still_one():
             assert spots, i
         out += tr.update(i * DT, spots)
     out += tr.update(100.0, [])
-    assert [d for _, d in out] == [1]
+    assert [v.sign for v in out] == [1]
+
+
+def test_lights_keep_their_points():
+    got = run([[(x, 100), (x - 60, 150)] for x in range(130, 400, 15)])
+    assert len(got) == 1 and len(got[0].lights) == 2
+    pts = got[0].lights[0]
+    assert len(pts) == 18 and pts[0][1:] in ((130, 100), (70, 150)) and pts[1][0] > pts[0][0]

@@ -354,7 +354,7 @@ function drawShare(box, data, key) {
 
 function initSpeedChart(card) {
   const kind = card.dataset.kind, input = card.querySelector("input");
-  let data = null, key = "total";
+  let data = null, key = "total", mode = "all", shown = "";
 
   function render() {
     if (!data) return;
@@ -374,7 +374,8 @@ function initSpeedChart(card) {
 
   async function load(value) {
     try {
-      data = await api("GET", `/api/speed/${kind}` + (value ? `?date=${value}` : ""));
+      shown = value;
+      data = await api("GET", `/api/speed/${kind}?mode=${mode}` + (value ? `&date=${value}` : ""));
       input.value = data.date;
       render();
     } catch (e) {
@@ -382,10 +383,15 @@ function initSpeedChart(card) {
     }
   }
 
-  card.querySelectorAll(".seg button").forEach((b) => b.addEventListener("click", () => {
+  card.querySelectorAll(".seg button[data-key]").forEach((b) => b.addEventListener("click", () => {
     key = b.dataset.key;
-    card.querySelectorAll(".seg button").forEach((x) => x.setAttribute("aria-checked", x === b));
+    card.querySelectorAll(".seg button[data-key]").forEach((x) => x.setAttribute("aria-checked", x === b));
     render();
+  }));
+  card.querySelectorAll(".seg button[data-mode]").forEach((b) => b.addEventListener("click", () => {
+    mode = b.dataset.mode;
+    card.querySelectorAll(".seg button[data-mode]").forEach((x) => x.setAttribute("aria-checked", x === b));
+    load(data ? data.date : shown);
   }));
   card.querySelectorAll("[data-go]").forEach((b) => b.addEventListener("click", () => {
     load(b.dataset.go === "now" ? "" : data && data[b.dataset.go]);
@@ -524,6 +530,7 @@ function initCalibrate() {
     const body = { points: pts };
     for (const d of DIST) body[d] = $("d-" + d).value === "" ? null : Number($("d-" + d).value);
     body.correction_pct = Number($("d-corr").value || 0);
+    body.night_correction_pct = Number($("d-ncorr").value || 0);
     return body;
   }
 
@@ -568,6 +575,7 @@ function initCalibrate() {
     pts = sp && sp.points ? sp.points.map((p) => [p[0], p[1]]) : defaultPoints(road);
     for (const d of DIST) $("d-" + d).value = sp && sp[d] ? sp[d] : "";
     $("d-corr").value = sp && sp.correction_pct ? sp.correction_pct : 0;
+    $("d-ncorr").value = sp && sp.night_correction_pct ? sp.night_correction_pct : 0;
     ticks = v.ticks;
     $("road-source").textContent = v.road_source === "page"
       ? "Using the outline saved here." : "Using the outline from .env (TC_ROAD). Saving here replaces it.";
@@ -637,7 +645,7 @@ function initCalibrate() {
   $("refresh").addEventListener("click", () => $("frame").setAttribute("href", "/frame.jpg?t=" + Date.now()));
   $("frame").addEventListener("error", () => { $("noframe").hidden = false; $("frame").style.visibility = "hidden"; });
   $("frame").addEventListener("load", () => { $("noframe").hidden = true; $("frame").style.visibility = ""; });
-  for (const d of DIST.concat(["corr"])) $("d-" + d).addEventListener("change", preview);
+  for (const d of DIST.concat(["corr", "ncorr"])) $("d-" + d).addEventListener("change", preview);
 
   $("recalc").addEventListener("click", async () => {
     $("recalc-msg").textContent = "Working…";
@@ -729,6 +737,17 @@ function drawHistogram(box, data) {
 }
 
 function initValidation() {
+  api("GET", "/api/validation/switches").then((w) => {
+    const pct = (v) => (v === null ? "–" : v > 0 ? `${v} % high` : v < 0 ? `${-v} % low` : "the same");
+    $("switches").innerHTML = w.switches.length
+      ? w.switches.map((r) => `<tr><td>${r.date}</td><td>${r.kind} ${r.time}</td>` +
+        `<td>${r.day_mph ?? "–"} (${r.day_cars})</td><td>${r.night_mph ?? "–"} (${r.night_cars})</td>` +
+        `<td>${pct(r.night_off_pct)}</td></tr>`).join("")
+      : `<tr><td colspan="5" class="muted">No switches with night speeds yet: the first comes at the next dusk.</td></tr>`;
+    $("switch-sum").innerHTML = w.suggested_night_pct === null
+      ? `Night correction now ${w.night_correction_pct} %. ${w.compared} switch${w.compared === 1 ? "" : "es"} compared so far — 2 needed for a suggestion.`
+      : `From ${w.compared} switches, the night correction should be <b>${w.suggested_night_pct > 0 ? "+" : ""}${w.suggested_night_pct} %</b> (now ${w.night_correction_pct} %).`;
+  }).catch((e) => { $("switches").innerHTML = `<tr><td colspan="5">${e.message}</td></tr>`; });
   let period = "7d";
   async function load() {
     try {

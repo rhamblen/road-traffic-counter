@@ -178,3 +178,5 @@ code { background: var(--panel-2); padding: 0.05rem 0.3rem; border-radius: 4px; 
 label.check { display: flex; align-items: center; gap: 0.4rem; margin-top: 0.6rem; }
 .val-tiles { margin-top: 0.75rem; }
 .val-tiles .detail { margin-top: 0.25rem; line-height: 1.4; }
+
+.seg-row { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; }

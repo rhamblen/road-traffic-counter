@@ -36,6 +36,16 @@
 </section>
 
 <section class="card">
+  <h2>Night speeds: dusk and dawn check</h2>
+  <p class="muted small">At night speeds come from each car's lights, dropped to road level by the typical car height learned by day — rougher than daytime. Traffic is much the same just before and just after the camera switches between colour and infrared, so for 45 minutes either side of each switch the middle daylight speed and the middle night speed should match. If night reads consistently low or high, change the <b>night correction</b> on the <a href="/calibrate">Calibrate</a> page (and tick "also recalculate"). A switch needs at least 5 timed vehicles each side.</p>
+  <p id="switch-sum" class="small"></p>
+  <table class="counts">
+    <thead><tr><th>Day</th><th>Switch</th><th>Daylight (middle mph, cars)</th><th>Night (middle mph, cars)</th><th>Night reads</th></tr></thead>
+    <tbody id="switches"><tr><td colspan="5" class="muted">Loading…</td></tr></tbody>
+  </table>
+</section>
+
+<section class="card">
   <h2>Latest measured vehicles</h2>
   <table class="counts">
     <thead><tr><th>Time</th><th>Towards</th><th>Type</th><th>Box width (px)</th><th>Wheelbase (m)</th><th>Length (m)</th><th>Speed (mph)</th></tr></thead>

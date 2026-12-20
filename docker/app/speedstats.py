@@ -16,6 +16,13 @@ from .stats import DAYS, KEYS, _hours
 from .store import LEFT, RIGHT, Store
 
 ALL_BANDS = BANDS + ["unmeasured"]
+MODES = ("all", "day", "night")   # which vehicles: all, timed by day (car shapes), by night (lights)
+
+
+def _only(cars: list[dict], mode: str) -> list[dict]:
+    if mode not in MODES:
+        raise ValueError(mode)
+    return cars if mode == "all" else [c for c in cars if c["mode"] == mode]
 
 
 def _empty() -> dict:
@@ -64,8 +71,8 @@ def _day_of(c: dict) -> date:
     return datetime.strptime(c["period"][:6], "%y%m%d").date()
 
 
-def day(store: Store, d: date, calibrated: bool) -> dict:
-    cars = store.vehicles(f"{d:%y%m%d}", f"{d:%y%m%d}")
+def day(store: Store, d: date, calibrated: bool, mode: str = "all") -> dict:
+    cars = _only(store.vehicles(f"{d:%y%m%d}", f"{d:%y%m%d}"), mode)
     hours = _hours(store, d, d)
     buckets: list[list[dict] | None] = []
     for h in range(24):
@@ -86,13 +93,14 @@ def day(store: Store, d: date, calibrated: bool) -> dict:
         "series": series,
         "summary": summary,
         "calibrated": calibrated,
+        "mode": mode,
     }
 
 
-def week(store: Store, d: date, calibrated: bool) -> dict:
+def week(store: Store, d: date, calibrated: bool, mode: str = "all") -> dict:
     monday = d - timedelta(days=d.weekday())
     sunday = monday + timedelta(days=6)
-    cars = store.vehicles(f"{monday:%y%m%d}", f"{sunday:%y%m%d}")
+    cars = _only(store.vehicles(f"{monday:%y%m%d}", f"{sunday:%y%m%d}"), mode)
     hours = _hours(store, monday, sunday)
     buckets: list[list[dict] | None] = []
     tips = []
@@ -114,4 +122,5 @@ def week(store: Store, d: date, calibrated: bool) -> dict:
         "series": series,
         "summary": summary,
         "calibrated": calibrated,
+        "mode": mode,
     }

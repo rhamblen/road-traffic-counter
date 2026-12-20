@@ -165,3 +165,39 @@ def test_size_check_restarts_on_new_points_unless_recalculated(client):
     v = client.put("/api/calibration/speed", json={**SPEED, "recalculate": True}).json()
     assert v["recalculated"] == 12 and v["size_check"]["cars"] == 12
     assert client.post("/api/calibration/size-check/reset").json()["size_check"] is None
+
+
+def test_speed_page_day_night_filter_and_switch_check(client):
+    from app.store import LEFT, RIGHT
+    store = client.app.state.store
+    t = datetime.now().replace(hour=1, minute=0, second=0, microsecond=0).timestamp()
+    # a dusk: day cars at ~30 mph, then night cars reading ~27
+    for k in range(8):
+        store.add_vehicle(t + k * 60, RIGHT, "day", 30.0 + k % 2, "ok", None)
+    for k in range(8):
+        store.add_vehicle(t + 600 + k * 60, LEFT, "night", 27.0 + k % 2, "ok", None)
+    today = datetime.now().strftime("%Y-%m-%d")
+    for mode, n in (("all", 16), ("day", 8), ("night", 8)):
+        d = client.get(f"/api/speed/day?date={today}&mode={mode}").json()
+        assert d["summary"]["total"]["measured"] == n and d["mode"] == mode
+    assert client.get("/api/speed/day?mode=dusk").status_code == 400
+    w = client.get("/api/validation/switches").json()
+    assert len(w["switches"]) == 1
+    s = w["switches"][0]
+    assert s["kind"] == "dusk" and s["day_mph"] == 30.5 and s["night_mph"] == 27.5
+    assert s["night_off_pct"] == -9.8 and w["suggested_night_pct"] is None
+
+
+def test_night_vehicles_are_recalculated(client):
+    from app.speed import pack_night
+    from app.store import RIGHT
+    store = client.app.state.store
+    client.put("/api/calibration/speed", json=SPEED)
+    t = datetime.now().timestamp()
+    light = [(t + i / 30, 150 + 10 * i, 120 - 2 * i) for i in range(20)]
+    store.add_vehicle(t, RIGHT, "night", None, "night", None, track=pack_night([light]))
+    r = client.put("/api/calibration/speed", json={**SPEED, "recalculate": True}).json()
+    assert r["recalculated"] == 1
+    v = store.vehicles()[0]
+    assert v["mode"] == "night" and v["quality"] in ("ok", "noisy", "short")
+    assert v["length_m"] is None and v["wheelbase_m"] is None

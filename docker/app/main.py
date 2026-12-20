@@ -16,7 +16,8 @@ from fastapi.templating import Jinja2Templates
 
 from . import __version__, config, health as health_check, layout, speedstats, stats, validation
 from .counter import Counter
-from .speed import BAND_NAMES, Calibration, assess, size_check, unpack_track, wheelbase
+from .speed import (BAND_NAMES, Calibration, assess, night_speed, size_check, unpack_night, unpack_track,
+                    wheelbase)
 from .store import Store, day_key, period_of
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -103,6 +104,13 @@ async def api_validation(request: Request, period: str = "7d") -> dict:
         raise HTTPException(400, "period must be since, today, 7d, 30d or all") from None
 
 
+@app.get("/api/validation/switches")
+async def api_switches(request: Request) -> dict:
+    """Night speeds against day speeds either side of each dusk and dawn switch."""
+    cal = request.app.state.counter.layout.calibration
+    return validation.switches(request.app.state.store, cal.night_correction if cal else 1.0)
+
+
 @app.get("/calibrate", response_class=HTMLResponse)
 async def calibrate_page(request: Request):
     return templates.TemplateResponse(request, "calibrate.html", {"active": "calibrate"})
@@ -134,16 +142,22 @@ def _calibrated(request: Request) -> bool:
     return request.app.state.counter.layout.calibration is not None
 
 
+def _mode(mode: str) -> str:
+    if mode not in speedstats.MODES:
+        raise HTTPException(400, "mode must be all, day or night")
+    return mode
+
+
 @app.get("/api/speed/day")
-async def api_speed_day(request: Request, date: str | None = None) -> dict:
+async def api_speed_day(request: Request, date: str | None = None, mode: str = "all") -> dict:
     return speedstats.day(request.app.state.store, _parse(stats.parse_day, date, "YYYY-MM-DD"),
-                          _calibrated(request))
+                          _calibrated(request), _mode(mode))
 
 
 @app.get("/api/speed/week")
-async def api_speed_week(request: Request, date: str | None = None) -> dict:
+async def api_speed_week(request: Request, date: str | None = None, mode: str = "all") -> dict:
     return speedstats.week(request.app.state.store, _parse(stats.parse_day, date, "YYYY-MM-DD"),
-                           _calibrated(request))
+                           _calibrated(request), _mode(mode))
 
 
 def _size_since(request: Request) -> float | None:
@@ -217,7 +231,8 @@ async def _speed_body(request: Request) -> tuple[dict, Calibration]:
     body = await request.json()
     if not isinstance(body, dict):
         raise HTTPException(400, "expected the points and distances")
-    keep = {k: body.get(k) for k in ("points", "ab", "cd", "ac", "bd", "ad", "correction_pct")}
+    keep = {k: body.get(k) for k in ("points", "ab", "cd", "ac", "bd", "ad", "correction_pct",
+                                     "night_correction_pct")}
     try:
         return keep, Calibration.from_dict(keep)
     except (ValueError, KeyError, TypeError) as e:
@@ -232,10 +247,16 @@ async def api_preview_speed(request: Request) -> dict:
 
 
 async def _recalculate(request: Request) -> int:
-    cal = request.app.state.counter.layout.calibration
-    return await asyncio.to_thread(request.app.state.store.recalculate,
-                                   lambda track, wheels: {**assess(cal, unpack_track(track)),
-                                                          "wheelbase_m": wheelbase(cal, wheels)})
+    lay = request.app.state.counter.layout
+    cal = lay.calibration
+
+    def work(track, wheels):
+        if "n" in track:  # a night vehicle: its light tracks
+            mph, quality = night_speed(cal, unpack_night(track), lambda x: lay.band.car_height(x, settings.night_up))
+            return {"speed_mph": mph, "quality": quality, "length_m": None, "wheelbase_m": None}
+        return {**assess(cal, unpack_track(track)), "wheelbase_m": wheelbase(cal, wheels)}
+
+    return await asyncio.to_thread(request.app.state.store.recalculate, work)
 
 
 @app.put("/api/calibration/speed")

@@ -10,5 +10,6 @@
 | [0006](0006-per-vehicle-speed-records.md) | Keep one record per vehicle, with its speed | Accepted (narrows 0004) |
 | [0007](0007-calibration-on-the-web-page.md) | Calibrate from the web page, not .env | Accepted |
 | [0008](0008-wheelbase-and-wheel-line.md) | Wheelbase check; measure length and speed on the wheel line | Accepted |
+| [0009](0009-night-speeds-from-headlights.md) | Night speeds from headlights, checked at dusk and dawn | Accepted |
 
 Format: Status, Date, Context, Decision, Consequences.
