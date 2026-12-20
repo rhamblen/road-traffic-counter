@@ -16,7 +16,7 @@ from fastapi.templating import Jinja2Templates
 
 from . import __version__, config, health as health_check, layout, speedstats, stats
 from .counter import Counter
-from .speed import BAND_NAMES, Calibration
+from .speed import BAND_NAMES, Calibration, assess, size_check, unpack_track
 from .store import Store, day_key, period_of
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -147,6 +147,7 @@ def _calibration_view(request: Request) -> dict:
         "calibrated": cal is not None,
         "check": cal.check if cal else None,
         "ticks": cal.ticks() if cal else [],
+        "size_check": size_check(request.app.state.store.recent_lengths(), cal.correction) if cal else None,
         "night_band": {
             "learned": lay.band.ready,
             "cars": lay.band.cars,
@@ -218,6 +219,15 @@ async def api_set_speed(request: Request) -> dict:
 async def api_reset_speed(request: Request) -> dict:
     request.app.state.store.set_setting(layout.SPEED_KEY, None)
     return _changed(request)
+
+
+@app.post("/api/calibration/recalculate")
+async def api_recalculate(request: Request) -> dict:
+    """Work out every stored vehicle's speed and length again with the saved calibration."""
+    cal = request.app.state.counter.layout.calibration
+    n = await asyncio.to_thread(request.app.state.store.recalculate,
+                                lambda track: assess(cal, unpack_track(track)))
+    return {"recalculated": n, **_calibration_view(request)}
 
 
 @app.get("/frame.jpg")

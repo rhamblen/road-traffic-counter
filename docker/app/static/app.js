@@ -27,7 +27,7 @@ function initLive() {
       $("dot").className = "dot " + (STATES[c.state] || "warn");
       $("state").textContent = c.state + (c.detail ? " — " + c.detail : "") + (c.mode ? " · " + c.mode + " counting" : "") + (c.gpu ? " · " + c.gpu : "") + (c.fps ? " · " + c.fps + " fps" : "");
       const lv = c.last_vehicle;
-      $("last").textContent = lv ? " · last vehicle " + lv.time + " towards " + lv.towards + (lv.mph != null ? ", " + lv.mph + " mph" : "") : "";
+      $("last").textContent = lv ? " · last vehicle " + lv.time + " towards " + lv.towards + (lv.mph != null ? ", " + lv.mph + " mph" : "") + (lv.length_m != null ? ", " + lv.length_m + " m long" : "") : "";
       const cur = s.current || {to_reading_road: 0, to_basingbourne_park: 0, total: 0};
       $("cur-right").textContent = cur.to_reading_road;
       $("cur-left").textContent = cur.to_basingbourne_park;
@@ -550,6 +550,23 @@ function initCalibrate() {
       : v.speed_error ? "The saved calibration can't be used: " + v.speed_error
       : "Not calibrated: vehicles are counted but not timed.";
     $("road-msg").textContent = ""; $("speed-msg").textContent = "";
+    const sc = v.size_check;
+    if (!v.calibrated) {
+      $("size-check").textContent = "Needs a speed calibration first.";
+    } else if (!sc) {
+      $("size-check").textContent = "Not enough timed vehicles yet (10 needed) — check back later.";
+    } else {
+      const now = Number($("d-corr").value || 0);
+      $("size-check").innerHTML = `The last ${sc.cars} timed vehicles measure <b>${sc.median_m} m</b> long in the middle, against about ${sc.reference_m} m for a typical car. ` +
+        (Math.abs(sc.suggested_pct - now) < 1.5 ? "That matches the current correction." :
+          `That suggests a correction of <b>${sc.suggested_pct > 0 ? "+" : ""}${sc.suggested_pct} %</b> (now ${now} %).`);
+      $("use-suggestion").hidden = Math.abs(sc.suggested_pct - now) < 1.5;
+      $("use-suggestion").onclick = () => {
+        $("d-corr").value = sc.suggested_pct;
+        $("speed-msg").textContent = "Correction set — press Save calibration, then Recalculate.";
+        $("d-corr").scrollIntoView({ block: "center" });
+      };
+    }
     draw();
   }
 
@@ -590,6 +607,16 @@ function initCalibrate() {
   $("frame").addEventListener("load", () => { $("noframe").hidden = true; $("frame").style.visibility = ""; });
   for (const d of DIST.concat(["corr"])) $("d-" + d).addEventListener("change", preview);
 
+  $("recalc").addEventListener("click", async () => {
+    $("recalc-msg").textContent = "Working…";
+    try {
+      const r = await api("POST", "/api/calibration/recalculate");
+      show(r);
+      $("recalc-msg").textContent = `${r.recalculated} vehicles recalculated.`;
+    } catch (e) {
+      $("recalc-msg").textContent = e.message;
+    }
+  });
   $("save-road").addEventListener("click", () => act("PUT", "/api/calibration/road", { road }, "road-msg"));
   $("reset-road").addEventListener("click", () => act("DELETE", "/api/calibration/road", null, "road-msg"));
   $("save-speed").addEventListener("click", () => act("PUT", "/api/calibration/speed", speedBody(), "speed-msg"));

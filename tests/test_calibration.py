@@ -91,3 +91,21 @@ def test_speed_stats_and_download(client):
 
 def test_no_frame_yet(client):
     assert client.get("/frame.jpg").status_code == 404
+
+
+def test_size_check_and_recalculate(client):
+    from app.speed import pack_track
+    from app.store import RIGHT
+    store = client.app.state.store
+    client.put("/api/calibration/speed", json=SPEED)
+    ts = datetime.now().timestamp()
+    # a car's boxes: 30 frames, moving right 8 px a frame, 120 px wide
+    boxes = [(ts + i / 30, 150 + 8 * i, 270 + 8 * i, 190 - 2 * i) for i in range(20)]
+    for k in range(12):
+        store.add_vehicle(ts + k, RIGHT, "day", 1.0, "ok", None, 120, 2.0, pack_track(boxes))
+    v = client.get("/api/calibration").json()
+    assert v["size_check"]["cars"] == 12 and v["size_check"]["median_m"] == 2.0
+    r = client.post("/api/calibration/recalculate").json()
+    assert r["recalculated"] == 12
+    cars = store.vehicles()
+    assert all(c["speed_mph"] != 1.0 and c["length_m"] != 2.0 for c in cars)

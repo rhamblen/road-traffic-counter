@@ -62,6 +62,9 @@ class Track:
     samples: list[tuple[float, float, float]] = field(default_factory=list)
     # (wheels x, box height) at the same frames
     heights: list[tuple[float, float]] = field(default_factory=list)
+    # (time, box left, box right, box bottom) at the same frames: kept with the vehicle's
+    # record, so its size and speed can be worked out again after a new calibration
+    boxes: list[tuple[float, float, float, float]] = field(default_factory=list)
 
 
 class Passed(NamedTuple):
@@ -71,6 +74,7 @@ class Passed(NamedTuple):
     last: float
     samples: list[tuple[float, float, float]]
     heights: list[tuple[float, float]]
+    boxes: list[tuple[float, float, float, float]] = []
 
 
 def iou(a: tuple[float, float, float, float], b: tuple[float, float, float, float]) -> float:
@@ -140,6 +144,7 @@ class Tracker:
             if x1 > self.crop[0] + EDGE_MARGIN and x2 < self.crop[2] - EDGE_MARGIN:
                 t.samples.append((now, cx, y2))
                 t.heights.append((cx, y2 - y1))
+                t.boxes.append((now, x1, x2, y2))
             if not t.parked:
                 t.recent.append((now, cx, y2))
                 # Keep just over STATIC_SECONDS of history
@@ -161,5 +166,5 @@ class Tracker:
                 continue
             move = movement(t.edges, self.crop)
             if abs(move) >= MIN_TRAVEL:
-                done.append(Passed(t.first, 1 if move > 0 else -1, t.last, t.samples, t.heights))
+                done.append(Passed(t.first, 1 if move > 0 else -1, t.last, t.samples, t.heights, t.boxes))
         return done

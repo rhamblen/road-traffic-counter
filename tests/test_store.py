@@ -62,9 +62,9 @@ def test_vehicle_records_and_csv(tmp_path):
     assert [r["direction"] for r in rows] == [RIGHT, LEFT]
     assert rows[0]["period"] == "261220-1000-1100" and rows[0]["speed_mph"] == 31.4
     lines = s.vehicles_csv().strip().splitlines()
-    assert lines[0] == "time,direction,mode,speed_mph,band,quality,gap_s"
-    assert lines[1] == "2026-12-20 10:15:00,to_reading_road,day,31.4,on,ok,4.2"
-    assert lines[2] == "2026-12-20 10:16:00,to_basingbourne_park,night,,unmeasured,night,"
+    assert lines[0] == "time,direction,mode,speed_mph,band,quality,gap_s,px_width,length_m"
+    assert lines[1] == "2026-12-20 10:15:00,to_reading_road,day,31.4,on,ok,4.2,,"
+    assert lines[2] == "2026-12-20 10:16:00,to_basingbourne_park,night,,unmeasured,night,,,"
     with pytest.raises(ValueError):
         s.add_vehicle(ts, "sideways", "day", None, "short", None)
 
@@ -76,3 +76,27 @@ def test_settings(tmp_path):
     assert s.get_setting("road") == [[1, 2], [3, 4]]
     s.set_setting("road", None)
     assert s.get_setting("road") is None
+
+
+def test_old_database_gets_new_columns(tmp_path):
+    import sqlite3
+    path = str(tmp_path / "old.db")
+    db = sqlite3.connect(path)
+    db.execute("""CREATE TABLE vehicles (id INTEGER PRIMARY KEY, ts REAL NOT NULL, period TEXT NOT NULL,
+                  direction TEXT NOT NULL, mode TEXT NOT NULL, speed_mph REAL, quality TEXT NOT NULL, gap_s REAL)""")
+    db.execute("INSERT INTO vehicles (ts, period, direction, mode, speed_mph, quality) VALUES (1, '261220-1000-1100', 'to_reading_road', 'day', 20, 'ok')")
+    db.commit(); db.close()
+    s = Store(path)
+    assert s.vehicles()[0]["speed_mph"] == 20 and s.vehicles()[0]["length_m"] is None
+
+
+def test_recalculate_tracks(tmp_path):
+    s = Store(str(tmp_path / "c.db"))
+    ts = datetime(2026, 12, 20, 10, 15).timestamp()
+    s.add_vehicle(ts, RIGHT, "day", 15.0, "ok", None, 120.0, 2.1, {"t0": ts, "f": [[0, 100, 220, 180]]})
+    s.add_vehicle(ts + 5, LEFT, "night", None, "night", None)  # no track: left alone
+    n = s.recalculate(lambda track: {"speed_mph": 30.0, "quality": "ok", "length_m": 4.2})
+    rows = s.vehicles()
+    assert n == 1 and rows[0]["speed_mph"] == 30.0 and rows[0]["length_m"] == 4.2
+    assert rows[1]["quality"] == "night"
+    assert s.recent_lengths() == [4.2]

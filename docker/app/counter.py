@@ -20,7 +20,7 @@ from . import layout as layout_mod
 from .config import Settings
 from .store import LEFT, RIGHT, Store, period_of
 from .night import LightFinder, LightTracker, ModeSwitch, is_infrared
-from .speed import FrameClock, measure
+from .speed import FrameClock, assess, pack_track
 from .tracking import Tracker
 
 log = logging.getLogger("counter")
@@ -208,10 +208,13 @@ class Counter:
                 when = datetime.fromtimestamp(first_seen)
                 self.store.add(period_of(when), direction)
                 samples = getattr(passed, "samples", None)
+                track, px, length = None, None, None
                 if samples is None:  # a night (headlight) vehicle: no speed yet
                     mph, quality, mid = None, "night", first_seen
                 else:
-                    mph, quality = measure(lay.calibration, samples)
+                    r = assess(lay.calibration, passed.boxes)
+                    mph, quality, px, length = r["speed_mph"], r["quality"], r["px_width"], r["length_m"]
+                    track = pack_track(passed.boxes)
                     mid = (passed.first + passed.last) / 2
                     lay.band.add(passed.heights)
                     band_new += 1
@@ -222,9 +225,10 @@ class Counter:
                 gap = mid - prev if prev is not None and 0 <= mid - prev <= GAP_LIMIT else None
                 last_pass[direction] = mid
                 self.store.add_vehicle(first_seen, direction, self.mode if samples is None else "day",
-                                       mph, quality, gap)
+                                       mph, quality, gap, px, length, track)
                 name = self.s.right_name if sign > 0 else self.s.left_name
-                self.last_vehicle = {"time": when.strftime("%H:%M:%S"), "towards": name, "mph": mph}
+                self.last_vehicle = {"time": when.strftime("%H:%M:%S"), "towards": name, "mph": mph,
+                                     "length_m": length}
                 log.info("vehicle towards %s (%s)%s", name, self.mode,
                          f" {mph} mph" if mph is not None else f" [{quality}]")
 

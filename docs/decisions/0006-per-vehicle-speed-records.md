@@ -21,12 +21,17 @@ worked out from these rows when a page asks. Still no pictures, no number plates
 tracks, so nothing identifies a vehicle. The hourly table is unchanged and still drives
 the Live and Stats pages.
 
+Each row also keeps the vehicle's box width (px), rough length (m) and its track: box
+left, right and bottom with the time at each frame (JSON, a few hundred bytes). No picture.
+With the track, a corrected calibration recalculates past speeds instead of leaving them
+wrong, and the lengths of many vehicles check the calibration against typical car size.
+
 ## Consequences
 
 - Any new question about speed or direction applies to all past data.
 - The gap lets free-flowing vehicles (gap over ~5 s) be told from ones held up in traffic,
   so "can't speed at rush hour" isn't mistaken for "chooses not to".
-- The database grows by one short row per vehicle (tens of bytes; ~1 MB a year at
-  current traffic).
+- The database grows by about half a kilobyte per vehicle with its track (a few hundred
+  MB a year at current traffic).
 - Speeds are by day only for now. Night vehicles are recorded with `quality = night` and
   no speed until headlight speeds are added and proven.

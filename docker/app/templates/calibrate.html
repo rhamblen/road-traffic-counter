@@ -65,4 +65,19 @@
     <span id="speed-msg" class="muted small"></span>
   </div>
 </section>
+
+<section class="card">
+  <h2>Check against car sizes</h2>
+  <p class="small" id="size-check"></p>
+  <p class="muted small">Each timed vehicle's length is measured from its box on the road. One car's length is rough, but over many cars the middle value should be close to a typical car (about 4.3 m). If it isn't, the calibration is off by the same share, and so are the speeds. A drive-past at a known speed is still the most exact check.</p>
+  <div class="controls">
+    <button type="button" id="use-suggestion" hidden>Use the suggested correction</button>
+  </div>
+  <h2 style="margin-top:1rem">Recalculate stored vehicles</h2>
+  <p class="muted small">Every vehicle timed since this version keeps its track (box positions and times, no picture), so after changing the calibration or the correction its speed and length can be worked out again. Vehicles from before, and night vehicles, keep what they have.</p>
+  <div class="controls">
+    <button type="button" id="recalc">Recalculate with the saved calibration</button>
+    <span id="recalc-msg" class="muted small"></span>
+  </div>
+</section>
 {% endblock %}

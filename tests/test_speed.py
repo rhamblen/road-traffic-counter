@@ -158,3 +158,45 @@ def test_ground_points_parallel_kerbs_use_cd():
     assert c[0] == pytest.approx(-1.75) and check["error_m"] == 0
     with pytest.raises(ValueError):
         ground_points({"ab": 3.7, "cd": 20, "ac": 6, "bd": 6})  # can't reach
+
+
+def boxes_for(c, mph, car_m=4.3, lane_y=3.0):
+    """Boxes (t, left, right, bottom) of a car of car_m metres driving at mph."""
+    from app.speed import invert as inv_
+    inv = inv_(c.h)
+    out = []
+    for t, x, y in drive(c, mph, lane_y=lane_y):
+        u = c.to_ground(x, y)[0]
+        lx, ly = apply(inv, u - car_m / 2, lane_y)
+        rx, _ = apply(inv, u + car_m / 2, lane_y)
+        out.append((t, lx, rx, ly))
+    return out
+
+
+def test_assess_gives_speed_width_and_length():
+    from app.speed import assess
+    r = assess(cal(), boxes_for(cal(), 30))
+    assert r["quality"] == "ok" and abs(r["speed_mph"] - 30) < 0.5
+    assert abs(r["length_m"] - 4.3) < 0.3 and r["px_width"] > 50
+    assert assess(None, boxes_for(cal(), 30))["length_m"] is None
+
+
+def test_pack_and_unpack_track_and_recalculate():
+    from app.speed import assess, pack_track, unpack_track
+    boxes = boxes_for(cal(), 30)
+    track = pack_track(boxes)
+    again = unpack_track(track)
+    assert len(again) == len(boxes) and abs(again[-1][0] - boxes[-1][0]) < 0.001
+    # a calibration with A-B, C-D twice as long reads twice the speed and length
+    double = Calibration.from_dict({"points": PTS, "ab": 28, "cd": 28, "ac": 6, "bd": 6})
+    r = assess(double, again)
+    assert abs(r["speed_mph"] - 60) < 1.5 and abs(r["length_m"] - 8.6) < 0.6
+
+
+def test_size_check_suggests_correction():
+    from app.speed import size_check
+    assert size_check([4.0] * 5, 1.0) is None  # too few cars
+    s = size_check([4.0] * 20, 1.0)
+    assert s["median_m"] == 4.0 and s["suggested_pct"] == 7.5
+    assert size_check([4.3] * 20, 1.08)["suggested_pct"] == 8.0  # already corrected
+    assert size_check([2.0] * 20, 1.0)["suggested_pct"] == 30.0   # capped

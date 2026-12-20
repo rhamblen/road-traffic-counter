@@ -35,6 +35,11 @@ All notable changes to this project are documented here. The format follows
     C–D, so far-kerb points can be spread wider than the near ones. (At first C and D
     were forced straight across from A and B, which ignored C–D and read far-lane cars
     at about half speed.)
+  - Each vehicle's row also keeps its box width (px), its rough length (m) and its track
+    (box left/right/bottom and time at each frame, no picture). The Calibrate page compares
+    the middle length of recent vehicles with a typical car (4.3 m) and suggests a
+    correction, and **Recalculate** works out every stored track's speed and length again
+    with the saved calibration. Existing databases get the new columns on start.
   - Live page: the last vehicle's speed in the status line; `/api/status` says whether
     speed is calibrated and whether frame times come from the stream.
 - **Phase 1 — counter and live page.**

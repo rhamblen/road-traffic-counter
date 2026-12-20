@@ -4,8 +4,10 @@ hours: one row per hour, three counts. period is yymmdd-HHMM-HHMM (start and end
 hour), e.g. 261218-1700-1800.
 
 vehicles (ADR 0006): one row per counted vehicle: when, which way, day or night, its
-speed (or why there isn't one) and the gap since the previous vehicle going the same
-way. No pictures, no number plates.
+speed (or why there isn't one), the gap since the previous vehicle going the same way,
+its box width (px) and length (m), and its track (box left/right/bottom per frame, JSON)
+so speed and length can be worked out again after a new calibration. No pictures, no
+number plates.
 
 settings: key -> JSON, for what is set from the web page (road outline, speed
 calibration, the learned night band).
@@ -23,7 +25,9 @@ from datetime import datetime, timedelta
 RIGHT = "to_reading_road"        # vehicles moving left-to-right in the picture
 LEFT = "to_basingbourne_park"    # vehicles moving right-to-left in the picture
 COLUMNS = ["period", RIGHT, LEFT, "total"]
-VEHICLE_COLUMNS = ["ts", "period", "direction", "mode", "speed_mph", "quality", "gap_s"]
+VEHICLE_COLUMNS = ["ts", "period", "direction", "mode", "speed_mph", "quality", "gap_s", "px_width", "length_m"]
+# Columns added after the first release of the vehicles table: added to an existing database
+_LATER_COLUMNS = {"px_width": "REAL", "length_m": "REAL", "track": "TEXT"}
 
 
 def period_of(when: datetime) -> str:
@@ -60,6 +64,10 @@ class Store:
                 quality TEXT NOT NULL,
                 gap_s REAL)"""
         )
+        have = {r[1] for r in self._db.execute("PRAGMA table_info(vehicles)")}
+        for col, kind in _LATER_COLUMNS.items():
+            if col not in have:
+                self._db.execute(f"ALTER TABLE vehicles ADD COLUMN {col} {kind}")
         self._db.execute("CREATE INDEX IF NOT EXISTS vehicles_period ON vehicles (period)")
         self._db.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
         self._db.commit()
@@ -82,18 +90,43 @@ class Store:
             self._db.commit()
 
     def add_vehicle(self, ts: float, direction: str, mode: str, speed_mph: float | None,
-                    quality: str, gap_s: float | None) -> None:
+                    quality: str, gap_s: float | None, px_width: float | None = None,
+                    length_m: float | None = None, track: dict | None = None) -> None:
         """One counted vehicle's record. Call add() as well for the hourly count."""
         if direction not in (RIGHT, LEFT):
             raise ValueError(direction)
         period = period_of(datetime.fromtimestamp(ts))
         with self._lock:
             self._db.execute(
-                "INSERT INTO vehicles (ts, period, direction, mode, speed_mph, quality, gap_s)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (ts, period, direction, mode, speed_mph, quality, gap_s),
+                "INSERT INTO vehicles (ts, period, direction, mode, speed_mph, quality, gap_s,"
+                " px_width, length_m, track) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (ts, period, direction, mode, speed_mph, quality, gap_s, px_width, length_m,
+                 json.dumps(track, separators=(",", ":")) if track else None),
             )
             self._db.commit()
+
+    def recalculate(self, work) -> int:
+        """Work out every stored track again: work(track dict) returns the new speed_mph,
+        quality and length_m. Vehicles without a track (night, or before tracks were kept)
+        are left as they are. Returns how many were updated."""
+        with self._lock:
+            rows = self._db.execute("SELECT id, track FROM vehicles WHERE track IS NOT NULL").fetchall()
+        updates = []
+        for vid, track in rows:
+            r = work(json.loads(track))
+            updates.append((r["speed_mph"], r["quality"], r["length_m"], vid))
+        with self._lock:
+            self._db.executemany("UPDATE vehicles SET speed_mph = ?, quality = ?, length_m = ? WHERE id = ?", updates)
+            self._db.commit()
+        return len(updates)
+
+    def recent_lengths(self, n: int = 200) -> list[float]:
+        """Lengths of the latest n timed vehicles, for the size check."""
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT length_m FROM vehicles WHERE length_m IS NOT NULL AND quality = 'ok'"
+                " ORDER BY ts DESC LIMIT ?", (n,)).fetchall()
+        return [r[0] for r in rows]
 
     def vehicles(self, first_day: str | None = None, last_day: str | None = None) -> list[dict]:
         """Vehicle records between two days inclusive (yymmdd), oldest first."""
@@ -111,12 +144,14 @@ class Store:
 
         out = io.StringIO()
         w = csv.writer(out, lineterminator="\n")
-        w.writerow(["time", "direction", "mode", "speed_mph", "band", "quality", "gap_s"])
+        w.writerow(["time", "direction", "mode", "speed_mph", "band", "quality", "gap_s",
+                    "px_width", "length_m"])
+        blank = lambda v: "" if v is None else v  # noqa: E731
         for r in self.vehicles(first_day, last_day):
             w.writerow([datetime.fromtimestamp(r["ts"]).strftime("%Y-%m-%d %H:%M:%S"), r["direction"],
-                        r["mode"], "" if r["speed_mph"] is None else r["speed_mph"],
-                        band_of(r["speed_mph"]), r["quality"],
-                        "" if r["gap_s"] is None else round(r["gap_s"], 1)])
+                        r["mode"], blank(r["speed_mph"]), band_of(r["speed_mph"]), r["quality"],
+                        "" if r["gap_s"] is None else round(r["gap_s"], 1),
+                        blank(r["px_width"]), blank(r["length_m"])])
         return out.getvalue()
 
     def get_setting(self, key: str, default=None):

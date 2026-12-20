@@ -274,3 +274,64 @@ class FrameClock:
             self._base, t = (wall, pos), wall
         self._last_pos, self.source = pos, "stream"
         return t
+
+
+# ------------------------------------------------------------------ size and stored tracks
+REFERENCE_CAR_M = 4.3   # a typical car's length (UK fleet), for the size check on the Calibrate page
+
+
+def pack_track(boxes: list[tuple[float, float, float, float]]) -> dict | None:
+    """A vehicle's (time, box left, box right, box bottom) per frame, compact for storage:
+    times as ms after the first frame, positions as whole px."""
+    if not boxes:
+        return None
+    t0 = boxes[0][0]
+    return {"t0": round(t0, 3),
+            "f": [[round((t - t0) * 1000), round(x1), round(x2), round(y2)] for t, x1, x2, y2 in boxes]}
+
+
+def unpack_track(track: dict) -> list[tuple[float, float, float, float]]:
+    t0 = float(track["t0"])
+    return [(t0 + ms / 1000, float(x1), float(x2), float(y2)) for ms, x1, x2, y2 in track["f"]]
+
+
+def _median(values: list[float]) -> float:
+    v = sorted(values)
+    n = len(v)
+    return v[n // 2] if n % 2 else (v[n // 2 - 1] + v[n // 2]) / 2
+
+
+def car_size(cal: Calibration | None, boxes: list[tuple[float, float, float, float]]) -> tuple[float | None, float | None]:
+    """(box width in px, length in m) as medians over the frames. The length is the distance
+    along the road between the box's bottom corners, so it is a rough size: good for
+    checking the calibration over many cars, not for one car."""
+    if not boxes:
+        return None, None
+    px = round(_median([x2 - x1 for _, x1, x2, _ in boxes]), 1)
+    if cal is None:
+        return px, None
+    lengths = []
+    for _, x1, x2, y2 in boxes:
+        try:
+            lengths.append(abs(cal.to_ground(x2, y2)[0] - cal.to_ground(x1, y2)[0]) * cal.correction)
+        except ValueError:
+            continue
+    return px, (round(_median(lengths), 2) if lengths else None)
+
+
+def assess(cal: Calibration | None, boxes: list[tuple[float, float, float, float]]) -> dict:
+    """Everything worked out for one vehicle from its boxes: speed, why not, width, length."""
+    mph, quality = measure(cal, [(t, (x1 + x2) / 2, y2) for t, x1, x2, y2 in boxes])
+    px, length = car_size(cal, boxes)
+    return {"speed_mph": mph, "quality": quality, "px_width": px, "length_m": length}
+
+
+def size_check(lengths: list[float], correction: float) -> dict | None:
+    """How the measured car lengths compare with a typical car, and the correction (%) that
+    would bring their median to REFERENCE_CAR_M."""
+    if len(lengths) < 10:
+        return None
+    med = _median(lengths)
+    pct = (correction * REFERENCE_CAR_M / med - 1) * 100
+    return {"cars": len(lengths), "median_m": round(med, 2), "reference_m": REFERENCE_CAR_M,
+            "suggested_pct": round(max(-30.0, min(30.0, pct)), 1)}
