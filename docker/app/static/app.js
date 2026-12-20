@@ -269,15 +269,15 @@ function overShare(s, i) {
 }
 
 function drawStack(box, data, key) {
-  // The bars show timed vehicles only: a vehicle without a speed can't be put in a band,
-  // and stacking it in would make each bar's share of speeders look smaller than it is
-  const bands = TIMED_BANDS, s = data.series[key], n = data.labels.length;
+  // Every vehicle is stacked, "not measured" on top; the percentages in the tooltip count
+  // timed vehicles only, as a vehicle without a speed can't be put in a band
+  const bands = data.bands, s = data.series[key], n = data.labels.length;
   const totals = data.labels.map((_, i) => (s[bands[0]][i] === null ? null : bands.reduce((a, b) => a + s[b][i], 0)));
   const W = 900, H = 260, L = 40, R = 8, T = 10, B = 26;
   const pw = W - L - R, ph = H - T - B;
   const { step, top } = niceAxis(Math.max(0, ...totals.filter((v) => v !== null)));
   const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, class: "bars", role: "img",
-    "aria-label": `${data.title}: stacked bar chart of timed vehicles by speed band, ${n} bars` });
+    "aria-label": `${data.title}: stacked bar chart of speed bands, ${n} bars` });
   for (let i = 0; i <= top / step; i++) {
     const v = step * i, y = T + ph - (v / top) * ph;
     svg.append(svgEl("line", { x1: L, x2: W - R, y1: y, y2: y, class: i ? "grid" : "base" }));
@@ -300,17 +300,16 @@ function drawStack(box, data, key) {
       });
     }
     const hit = svgEl("rect", { x: L + slot * i, y: T, width: slot, height: ph, class: "hit", tabindex: 0,
-      "aria-label": `${data.tips[i]}: ${totals[i] === null ? "no data" : totals[i] + " timed vehicles"}` });
+      "aria-label": `${data.tips[i]}: ${totals[i] === null ? "no data" : totals[i] + " vehicles"}` });
     const say = () => {
       const r = hit.getBoundingClientRect(), scale = r.height / ph;
       const barTop = totals[i] ? ph - (totals[i] / top) * ph : ph;
-      let text = `${data.tips[i]} · ${totals[i] === null ? "no data" : totals[i] + " timed"}`;
-      if (totals[i]) {
-        for (const b of bands.slice().reverse()) {
-          if (s[b][i]) text += `\n${data.band_names[b]}: ${s[b][i]} (${Math.round((100 * s[b][i]) / totals[i])} %)`;
-        }
+      const timed = totals[i] ? totals[i] - (s.unmeasured[i] || 0) : 0;
+      let text = `${data.tips[i]} · ${totals[i] === null ? "no data" : vehicles(totals[i]) + `, ${timed} timed`}`;
+      for (const b of TIMED_BANDS.slice().reverse()) {
+        if (s[b][i]) text += `\n${data.band_names[b]}: ${s[b][i]} (${Math.round((100 * s[b][i]) / timed)} % of timed)`;
       }
-      if (s.unmeasured[i]) text += `\nNot timed: ${s.unmeasured[i]} (left out of the %)`;
+      if (s.unmeasured[i]) text += `\n${data.band_names.unmeasured}: ${s.unmeasured[i]} (not in the %)`;
       showTip(text, r.left + r.width / 2, r.top + barTop * scale);
     };
     hit.addEventListener("mouseenter", say);
@@ -324,20 +323,32 @@ function drawStack(box, data, key) {
 }
 
 function drawShare(box, data, key) {
+  // The bar shows every vehicle, "not measured" included, so its grey part shows how much
+  // is unknown; the percentages written in it and below count timed vehicles only
   const sum = data.summary[key], c = sum.counts;
-  const measured = sum.measured;
-  if (!measured) {
-    box.innerHTML = `<p class="muted small">No measured speeds in this period${c.unmeasured ? ` (${vehicles(c.unmeasured)} not measured)` : ""}.</p>`;
+  const measured = sum.measured, all = measured + c.unmeasured;
+  if (!all) {
+    box.innerHTML = `<p class="muted small">No vehicles in this period.</p>`;
     return;
   }
-  const parts = ["under", "on", "over", "excessive"].map((b) => {
-    const pct = (100 * c[b]) / measured;
-    return pct > 0 ? `<span style="flex:${pct};background:${BAND_COLOUR[b]}" title="${data.band_names[b]}: ${c[b]} (${pct.toFixed(0)} %)">${pct >= 8 ? pct.toFixed(0) + " %" : ""}</span>` : "";
+  const pctOf = (b) => (measured ? Math.round((100 * c[b]) / measured) : 0);
+  const parts = ["under", "on", "over", "excessive", "unmeasured"].map((b) => {
+    if (!c[b]) return "";
+    const width = (100 * c[b]) / all;
+    const label = b === "unmeasured" ? `${c[b]} not timed` : `${pctOf(b)} %`;
+    const title = b === "unmeasured" ? `${data.band_names[b]}: ${c[b]} (not in the %)`
+      : `${data.band_names[b]}: ${c[b]} (${pctOf(b)} % of timed)`;
+    const ink = b === "unmeasured" ? ";color:#e6e8ec" : "";
+    return `<span style="flex:${width};background:${BAND_COLOUR[b]}${ink}" title="${title}">${width >= 8 ? label : ""}</span>`;
   }).join("");
+  if (!measured) {
+    box.innerHTML = `<div class="share-bar">${parts}</div><p class="muted small">No measured speeds in this period (${vehicles(c.unmeasured)} not measured).</p>`;
+    return;
+  }
   box.innerHTML = `<div class="share-bar">${parts}</div>` +
     `<p class="small">Of ${vehicles(measured)} timed: ` +
-    ["under", "on", "over", "excessive"].map((b) => `${data.band_names[b]} <b>${c[b]}</b>`).join(" · ") +
-    ` &nbsp;|&nbsp; average <b>${sum.average} mph</b>, 85th percentile <b>${sum.p85} mph</b>` +
+    ["under", "on", "over", "excessive"].map((b) => `${data.band_names[b]} <b>${c[b]}</b> (${pctOf(b)} %)`).join(" · ") +
+    ` &nbsp;|&nbsp; of timed vehicles: average <b>${sum.average} mph</b>, 85th percentile <b>${sum.p85} mph</b>` +
     (c.unmeasured ? ` <span class="muted">· ${c.unmeasured} not measured</span>` : "") + `</p>`;
 }
 
