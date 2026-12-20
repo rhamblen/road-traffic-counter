@@ -176,3 +176,5 @@ code { background: var(--panel-2); padding: 0.05rem 0.3rem; border-radius: 4px; 
   border-radius: 6px; padding: 0.3rem 0.4rem; font: inherit; color-scheme: dark;
 }
 label.check { display: flex; align-items: center; gap: 0.4rem; margin-top: 0.6rem; }
+.val-tiles { margin-top: 0.75rem; }
+.val-tiles .detail { margin-top: 0.25rem; line-height: 1.4; }

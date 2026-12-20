@@ -14,7 +14,7 @@ from fastapi.responses import HTMLResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import __version__, config, health as health_check, layout, speedstats, stats
+from . import __version__, config, health as health_check, layout, speedstats, stats, validation
 from .counter import Counter
 from .speed import BAND_NAMES, Calibration, assess, size_check, unpack_track
 from .store import Store, day_key, period_of
@@ -90,6 +90,19 @@ async def speed_page(request: Request):
     return templates.TemplateResponse(request, "speed.html", {"active": "speed", "band_names": BAND_NAMES})
 
 
+@app.get("/validation", response_class=HTMLResponse)
+async def validation_page(request: Request):
+    return templates.TemplateResponse(request, "validation.html", {"active": "validation"})
+
+
+@app.get("/api/validation")
+async def api_validation(request: Request, period: str = "7d") -> dict:
+    try:
+        return validation.build(request.app.state.store, period, since=_size_since(request))
+    except ValueError:
+        raise HTTPException(400, "period must be since, today, 7d, 30d or all") from None
+
+
 @app.get("/calibrate", response_class=HTMLResponse)
 async def calibrate_page(request: Request):
     return templates.TemplateResponse(request, "calibrate.html", {"active": "calibrate"})
@@ -133,6 +146,14 @@ async def api_speed_week(request: Request, date: str | None = None) -> dict:
                            _calibrated(request))
 
 
+def _size_since(request: Request) -> float | None:
+    return request.app.state.store.get_setting(layout.SIZE_SINCE_KEY)
+
+
+def _since_text(ts: float | None) -> str | None:
+    return datetime.fromtimestamp(ts).strftime("%d %b %H:%M") if ts else None
+
+
 def _calibration_view(request: Request) -> dict:
     lay = request.app.state.counter.layout
     cal = lay.calibration
@@ -147,7 +168,9 @@ def _calibration_view(request: Request) -> dict:
         "calibrated": cal is not None,
         "check": cal.check if cal else None,
         "ticks": cal.ticks() if cal else [],
-        "size_check": size_check(request.app.state.store.recent_lengths(), cal.correction) if cal else None,
+        "size_check": size_check(request.app.state.store.recent_lengths(since=_size_since(request)),
+                                 cal.correction) if cal else None,
+        "size_since": _since_text(_size_since(request)),
         "night_band": {
             "learned": lay.band.ready,
             "cars": lay.band.cars,
@@ -208,11 +231,35 @@ async def api_preview_speed(request: Request) -> dict:
     return {"ticks": cal.ticks(), "check": cal.check}
 
 
+async def _recalculate(request: Request) -> int:
+    cal = request.app.state.counter.layout.calibration
+    return await asyncio.to_thread(request.app.state.store.recalculate,
+                                   lambda track: assess(cal, unpack_track(track)))
+
+
 @app.put("/api/calibration/speed")
 async def api_set_speed(request: Request) -> dict:
+    """Save new speed points. With "recalculate": true every stored track is worked out again
+    with them; otherwise the car-size check starts again from now, since lengths measured
+    with the old values no longer compare."""
     keep, _ = await _speed_body(request)
-    request.app.state.store.set_setting(layout.SPEED_KEY, keep)
-    return _changed(request)
+    recalc = bool((await request.json()).get("recalculate"))
+    store: Store = request.app.state.store
+    store.set_setting(layout.SPEED_KEY, keep)
+    request.app.state.counter.reload()
+    n = None
+    if recalc:
+        n = await _recalculate(request)
+    else:
+        store.set_setting(layout.SIZE_SINCE_KEY, datetime.now().timestamp())
+    return {"recalculated": n, **_calibration_view(request)}
+
+
+@app.post("/api/calibration/size-check/reset")
+async def api_reset_size_check(request: Request) -> dict:
+    """Start the car-size check again: only cars passing from now on count."""
+    request.app.state.store.set_setting(layout.SIZE_SINCE_KEY, datetime.now().timestamp())
+    return _calibration_view(request)
 
 
 @app.delete("/api/calibration/speed")
@@ -224,9 +271,7 @@ async def api_reset_speed(request: Request) -> dict:
 @app.post("/api/calibration/recalculate")
 async def api_recalculate(request: Request) -> dict:
     """Work out every stored vehicle's speed and length again with the saved calibration."""
-    cal = request.app.state.counter.layout.calibration
-    n = await asyncio.to_thread(request.app.state.store.recalculate,
-                                lambda track: assess(cal, unpack_track(track)))
+    n = await _recalculate(request)
     return {"recalculated": n, **_calibration_view(request)}
 
 

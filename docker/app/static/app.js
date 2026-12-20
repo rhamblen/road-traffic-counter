@@ -551,10 +551,11 @@ function initCalibrate() {
       : "Not calibrated: vehicles are counted but not timed.";
     $("road-msg").textContent = ""; $("speed-msg").textContent = "";
     const sc = v.size_check;
+    $("size-msg").textContent = v.size_since ? `Counting cars since ${v.size_since}.` : "Counting all cars.";
     if (!v.calibrated) {
       $("size-check").textContent = "Needs a speed calibration first.";
     } else if (!sc) {
-      $("size-check").textContent = "Not enough timed vehicles yet (10 needed) — check back later.";
+      $("size-check").textContent = "Not enough timed cars yet (10 needed) — check back later.";
     } else {
       const now = Number($("d-corr").value || 0);
       $("size-check").innerHTML = `The last ${sc.cars} timed vehicles measure <b>${sc.median_m} m</b> long in the middle, against about ${sc.reference_m} m for a typical car. ` +
@@ -621,16 +622,23 @@ function initCalibrate() {
   $("save-road").addEventListener("click", () => act("PUT", "/api/calibration/road", { road }, "road-msg"));
   $("reset-road").addEventListener("click", () => act("DELETE", "/api/calibration/road", null, "road-msg"));
   $("save-speed").addEventListener("click", async () => {
-    await act("PUT", "/api/calibration/speed", speedBody(), "speed-msg");
-    if ($("save-recalc").checked && $("speed-msg").textContent === "Saved.") {
-      $("speed-msg").textContent = "Saved. Recalculating…";
-      try {
-        const r = await api("POST", "/api/calibration/recalculate");
-        show(r);
-        $("speed-msg").textContent = `Saved, and ${r.recalculated} stored vehicles recalculated.`;
-      } catch (e) {
-        $("speed-msg").textContent = "Saved, but recalculating failed: " + e.message;
-      }
+    const recalc = $("save-recalc").checked;
+    $("speed-msg").textContent = recalc ? "Saving and recalculating…" : "Saving…";
+    try {
+      const r = await api("PUT", "/api/calibration/speed", { ...speedBody(), recalculate: recalc });
+      show(r);
+      $("speed-msg").textContent = recalc
+        ? `Saved, and ${r.recalculated} stored vehicles recalculated.`
+        : "Saved. The car-size check starts again from now.";
+    } catch (e) {
+      $("speed-msg").textContent = e.message;
+    }
+  });
+  $("reset-size").addEventListener("click", async () => {
+    try {
+      show(await api("POST", "/api/calibration/size-check/reset"));  // shows "Counting cars since …"
+    } catch (e) {
+      $("size-msg").textContent = e.message;
     }
   });
   $("reset-speed").addEventListener("click", () => {
@@ -645,4 +653,91 @@ function initCalibrate() {
 document.addEventListener("DOMContentLoaded", () => {
   document.querySelectorAll(".speed-card").forEach(initSpeedChart);
   if ($("calib")) initCalibrate();
+});
+
+// ---------------------------------------------------------------------------
+// Validation page: average measured vehicle length by direction, a histogram of the
+// lengths (red Reading Road, green Basingbourne Park, side by side), and the latest vehicles.
+
+function drawHistogram(box, data) {
+  const R = "to_reading_road", Lf = "to_basingbourne_park";
+  const n = data.bins.length - 1, hr = data.histogram[R], hl = data.histogram[Lf];
+  const W = 900, H = 240, L = 40, Rm = 8, T = 10, B = 28, pw = W - L - Rm, ph = H - T - B;
+  const { step, top } = niceAxis(Math.max(0, ...hr, ...hl));
+  const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, class: "bars", role: "img",
+    "aria-label": "Histogram of measured vehicle lengths by direction" });
+  for (let i = 0; i <= top / step; i++) {
+    const v = step * i, y = T + ph - (v / top) * ph;
+    svg.append(svgEl("line", { x1: L, x2: W - Rm, y1: y, y2: y, class: i ? "grid" : "base" }));
+    svg.append(svgEl("text", { x: L - 6, y: y + 4, class: "ytick" }, v));
+  }
+  const slot = pw / n, bw = Math.max(2, (slot - 6) / 2), hits = [];
+  for (let i = 0; i < n; i++) {
+    const x0 = L + slot * i;
+    if (i % 2 === 0) svg.append(svgEl("text", { x: x0, y: H - 10, class: "xtick" }, data.bins[i] + " m"));
+    [[hr[i], SERIES_COLOUR[R], 0], [hl[i], SERIES_COLOUR[Lf], 1]].forEach(([v, c, k]) => {
+      if (!v) return;
+      const h = Math.max(1, (v / top) * ph);
+      svg.append(svgEl("rect", { x: x0 + 3 + k * bw, y: T + ph - h, width: bw - 1, height: h, fill: c, rx: 2 }));
+    });
+    const hit = svgEl("rect", { x: x0, y: T, width: slot, height: ph, class: "hit", tabindex: 0,
+      "aria-label": `${data.bins[i]}–${data.bins[i + 1]} m: ${hr[i] + hl[i]} vehicles` });
+    const say = () => {
+      const r = hit.getBoundingClientRect();
+      showTip(`${data.bins[i]}–${data.bins[i + 1]}${i === n - 1 ? "+" : ""} m\nTo Reading Road: ${hr[i]}\nTo Basingbourne Park: ${hl[i]}`,
+        r.left + r.width / 2, r.top + 20);
+    };
+    hit.addEventListener("mouseenter", say); hit.addEventListener("focus", say);
+    hit.addEventListener("mouseleave", hideTip); hit.addEventListener("blur", hideTip);
+    hits.push(hit);
+  }
+  const rx = L + (data.reference_m / data.bins[n]) * pw;
+  svg.append(svgEl("line", { x1: rx, x2: rx, y1: T, y2: T + ph, stroke: "#e6e8ec", "stroke-dasharray": "4 3" }));
+  svg.append(svgEl("text", { x: rx + 4, y: T + 12, class: "ytick", style: "text-anchor:start" }, `typical car ${data.reference_m} m`));
+  hits.forEach((h) => svg.append(h));
+  box.replaceChildren(svg);
+}
+
+function initValidation() {
+  let period = "7d";
+  async function load() {
+    try {
+      const d = await api("GET", `/api/validation?period=${period}`);
+      document.querySelectorAll(".val-tiles .tile").forEach((t) => {
+        const s = d.summary[t.dataset.key];
+        if (!s.count) {
+          t.querySelector(".num").textContent = "–";
+          t.querySelector(".detail").textContent = "No measured vehicles in this period.";
+          return;
+        }
+        t.querySelector(".num").textContent = s.mean_m + " m";
+        const off = s.off_pct > 0 ? `reads ${s.off_pct} % short` : s.off_pct < 0 ? `reads ${-s.off_pct} % long` : "matches";
+        t.querySelector(".detail").innerHTML =
+          `middle ${s.median_m} m · most ${s.p10_m}–${s.p90_m} m · ${s.count} cars<br>` +
+          `box ${s.mean_px} px wide on average · against a typical car it ${off}`;
+      });
+      drawHistogram($("hist"), d);
+      const lo = d.left_out, parts = [];
+      if (lo["van/lorry"]) parts.push(`${lo["van/lorry"]} vans/lorries`);
+      if (lo.bus) parts.push(`${lo.bus} buses`);
+      if (lo["no type"]) parts.push(`${lo["no type"]} from before types were recorded`);
+      $("left-out").textContent = parts.length ? "Left out of the averages: " + parts.join(", ") + "." : "";
+      const names = { to_reading_road: "Reading Road", to_basingbourne_park: "Basingbourne Park" };
+      $("recent").innerHTML = d.recent.length ? d.recent.map((r) =>
+        `<tr class="${r.kind === "car" ? "" : "muted"}"><td>${r.time}</td><td>${names[r.direction]}</td><td>${r.kind ?? "–"}</td><td>${r.px_width ?? "–"}</td><td>${r.length_m}</td><td>${r.speed_mph ?? "–"}</td></tr>`).join("")
+        : `<tr><td colspan="6" class="muted">No measured vehicles in this period.</td></tr>`;
+    } catch (e) {
+      $("hist").textContent = "Couldn't load: " + e.message;
+    }
+  }
+  document.querySelectorAll("#period button").forEach((b) => b.addEventListener("click", () => {
+    period = b.dataset.p;
+    document.querySelectorAll("#period button").forEach((x) => x.setAttribute("aria-checked", x === b));
+    load();
+  }));
+  load();
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  if ($("hist")) initValidation();
 });

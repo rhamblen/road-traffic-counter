@@ -44,7 +44,7 @@
     <button type="submit">Download CSV</button>
     <a class="muted" href="/download/vehicles.csv">all data</a>
   </form>
-  <p class="muted small">One row per vehicle: <code>time, direction, mode, speed_mph, band, quality, gap_s, px_width, length_m</code>. <code>quality</code> says why a vehicle has no speed (<code>night</code>, <code>uncalibrated</code>, <code>short</code>, <code>noisy</code>); <code>gap_s</code> is the seconds since the previous vehicle going the same way, so free-flowing vehicles (gap over ~5 s) can be told from ones held up in traffic. <code>px_width</code> is the vehicle's box width in the picture and <code>length_m</code> its rough length from the calibration.</p>
+  <p class="muted small">One row per vehicle: <code>time, direction, mode, kind, speed_mph, band, quality, gap_s, px_width, length_m</code>. <code>quality</code> says why a vehicle has no speed (<code>night</code>, <code>uncalibrated</code>, <code>short</code>, <code>noisy</code>); <code>gap_s</code> is the seconds since the previous vehicle going the same way, so free-flowing vehicles (gap over ~5 s) can be told from ones held up in traffic. <code>px_width</code> is the vehicle's box width in the picture and <code>length_m</code> its rough length from the calibration.</p>
 </section>
 <div id="tip" class="tip" hidden></div>
 {% endblock %}

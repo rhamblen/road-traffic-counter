@@ -196,9 +196,10 @@ class Counter:
                 res = model.track(area, persist=True, imgsz=640, conf=MIN_CONF,
                                   classes=list(VEHICLES), tracker="bytetrack.yaml", verbose=False)[0]
                 if res.boxes.id is not None:
-                    for box, tid in zip(res.boxes.xyxy.cpu().numpy(), res.boxes.id.int().tolist()):
+                    for box, tid, cls in zip(res.boxes.xyxy.cpu().numpy(), res.boxes.id.int().tolist(),
+                                             res.boxes.cls.int().tolist()):
                         bx1, by1, bx2, by2 = (float(v) for v in box)
-                        dets.append((tid, bx1 + x0, by1 + y0, bx2 + x0, by2 + y0))
+                        dets.append((tid, bx1 + x0, by1 + y0, bx2 + x0, by2 + y0, VEHICLES.get(cls)))
             # Day tracks still open at dusk close by timeout, so always update the tracker
             finished += tracker.update(now, dets)
 
@@ -208,7 +209,7 @@ class Counter:
                 when = datetime.fromtimestamp(first_seen)
                 self.store.add(period_of(when), direction)
                 samples = getattr(passed, "samples", None)
-                track, px, length = None, None, None
+                track, px, length, kind = None, None, None, getattr(passed, "kind", None)
                 if samples is None:  # a night (headlight) vehicle: no speed yet
                     mph, quality, mid = None, "night", first_seen
                 else:
@@ -225,10 +226,10 @@ class Counter:
                 gap = mid - prev if prev is not None and 0 <= mid - prev <= GAP_LIMIT else None
                 last_pass[direction] = mid
                 self.store.add_vehicle(first_seen, direction, self.mode if samples is None else "day",
-                                       mph, quality, gap, px, length, track)
+                                       mph, quality, gap, px, length, track, kind)
                 name = self.s.right_name if sign > 0 else self.s.left_name
                 self.last_vehicle = {"time": when.strftime("%H:%M:%S"), "towards": name, "mph": mph,
-                                     "length_m": length}
+                                     "length_m": length, "kind": kind}
                 log.info("vehicle towards %s (%s)%s", name, self.mode,
                          f" {mph} mph" if mph is not None else f" [{quality}]")
 
@@ -243,7 +244,7 @@ class Counter:
             else:
                 cv2.polylines(view, [road - (x0, y0)], True, (0, 0, 255), 2)
             parked = tracker.parked_ids()
-            for tid, bx1, by1, bx2, by2 in dets:
+            for tid, bx1, by1, bx2, by2, _ in dets:
                 p1, p2 = (int(bx1 - x0), int(by1 - y0)), (int(bx2 - x0), int(by2 - y0))
                 if tid in parked:  # grey, labelled: seen but never counted
                     cv2.rectangle(view, p1, p2, (160, 160, 160), 1)

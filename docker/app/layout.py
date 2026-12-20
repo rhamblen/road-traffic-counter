@@ -17,6 +17,9 @@ from .speed import Calibration
 
 FRAME_W, FRAME_H = 1280, 720
 ROAD_KEY, SPEED_KEY, BAND_KEY = "road", "speed_calibration", "night_band"
+# When the car-size check (and the Validation tab's "since calibration") starts counting:
+# set on saving new speed points (unless stored vehicles are recalculated) and by Reset
+SIZE_SINCE_KEY = "size_check_since"
 # Detection area round a road outline set on the page: room for car bodies above the
 # wheels and for a whole car beyond each end, so its direction and speed can be read
 PAD_X, PAD_UP, PAD_DOWN = 60, 160, 20

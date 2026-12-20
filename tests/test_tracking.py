@@ -146,3 +146,14 @@ def test_boxes_at_the_side_are_not_speed_samples():
     frames = [(CROP[0], 120, CROP[0] + 60 + i * 15, 180) for i in range(4)] + [car_at(x) for x in range(160, 260, 15)]
     p = run(Tracker(CROP, ROAD), frames)[0]
     assert len(p.samples) == len(frames) - 4
+
+
+def test_vehicle_type_is_the_most_frequent_label():
+    t = Tracker(CROP, ROAD)
+    got, now = [], 0.0
+    for i, x in enumerate(range(110, 260, 15)):
+        got += t.update(now, [(1, *car_at(x), "van/lorry" if i < 3 else "car")])
+        now += 1 / 15
+    got += t.update(now + TRACK_TIMEOUT + 0.1, [])
+    assert got[0].kind == "car"
+    assert run(Tracker(CROP, ROAD), [car_at(x) for x in range(110, 260, 15)])[0].kind is None

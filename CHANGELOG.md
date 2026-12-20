@@ -42,6 +42,18 @@ All notable changes to this project are documented here. The format follows
     with the saved calibration. Existing databases get the new columns on start.
     A tick box by **Save calibration** recalculates them in the same step, so a new
     correction applies to past vehicles as well as new ones.
+  - Each vehicle's row records its type as the detector saw it most often (`kind`: car,
+    bus or van/lorry; in the CSV too).
+  - **Validation** tab: the average measured car length overall and by direction (cars
+    only: vans, lorries and buses left out, and counted), with the middle value, the usual
+    range, the average box width in px and how far it is from a typical car; a histogram
+    of car lengths by direction against the typical 4.3 m; and the latest vehicles. Today,
+    last 7 days, last 30 days, all time, or **since calibration**. The Calibrate page's
+    size check uses cars only.
+  - The car-size check starts again when new speed points are saved (lengths measured with
+    the old values no longer compare), unless the stored vehicles are recalculated in the
+    same step; **Reset the check** starts it again by hand. Validation's "Since
+    calibration" uses the same start.
   - Live page: the last vehicle's speed in the status line; `/api/status` says whether
     speed is calibrated and whether frame times come from the stream.
 - **Phase 1 — counter and live page.**

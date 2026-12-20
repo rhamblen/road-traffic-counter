@@ -65,6 +65,8 @@ class Track:
     # (time, box left, box right, box bottom) at the same frames: kept with the vehicle's
     # record, so its size and speed can be worked out again after a new calibration
     boxes: list[tuple[float, float, float, float]] = field(default_factory=list)
+    # what the detector called it at each frame ("car", "bus", "van/lorry")
+    kinds: dict[str, int] = field(default_factory=dict)
 
 
 class Passed(NamedTuple):
@@ -75,6 +77,7 @@ class Passed(NamedTuple):
     samples: list[tuple[float, float, float]]
     heights: list[tuple[float, float]]
     boxes: list[tuple[float, float, float, float]] = []
+    kind: str | None = None   # the detector's most frequent label for it
 
 
 def iou(a: tuple[float, float, float, float], b: tuple[float, float, float, float]) -> float:
@@ -123,14 +126,16 @@ class Tracker:
         return any(now - seen <= PARKED_MEMORY and iou(box, spot) >= PARKED_IOU
                    for spot, seen in self.parked_spots)
 
-    def update(self, now: float, detections: list[tuple[int, float, float, float, float]]) -> list[Passed]:
-        """detections: (track_id, x1, y1, x2, y2) in frame coordinates.
+    def update(self, now: float, detections: list[tuple]) -> list[Passed]:
+        """detections: (track_id, x1, y1, x2, y2) in frame coordinates, optionally followed by
+        the detector's label ("car", "bus", "van/lorry").
 
         Returns the vehicles finished this frame (Passed: first_seen_time, direction, ...),
         where direction is +1 for left-to-right and -1 for right-to-left.
         """
         self.parked_spots = [s for s in self.parked_spots if now - s[1] <= PARKED_MEMORY]
-        for tid, x1, y1, x2, y2 in detections:
+        for det in detections:
+            tid, x1, y1, x2, y2 = det[:5]
             box = (x1, y1, x2, y2)
             t = self.tracks.get(tid)
             if t is None:
@@ -138,6 +143,8 @@ class Tracker:
                 t.parked = self._at_parked_spot(box, now)
             t.last = now
             t.edges.append((x1, x2))
+            if len(det) > 5 and det[5]:
+                t.kinds[det[5]] = t.kinds.get(det[5], 0) + 1
             cx = (x1 + x2) / 2
             if point_in_polygon(cx, y2, self.road):
                 t.on_road = True
@@ -166,5 +173,6 @@ class Tracker:
                 continue
             move = movement(t.edges, self.crop)
             if abs(move) >= MIN_TRAVEL:
-                done.append(Passed(t.first, 1 if move > 0 else -1, t.last, t.samples, t.heights, t.boxes))
+                done.append(Passed(t.first, 1 if move > 0 else -1, t.last, t.samples, t.heights, t.boxes,
+                                   max(t.kinds, key=t.kinds.get) if t.kinds else None))
         return done

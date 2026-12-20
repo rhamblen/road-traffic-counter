@@ -29,6 +29,7 @@ Browser ──► Live: this hour · counting area · today by hour · CSV downl
             Stats: daily · weekly · monthly bar charts, total or by direction
             Speed: speed bands by hour / day · per-vehicle CSV
             Calibrate: drag the road outline and the 4 measured points onto the picture
+            Validation: average measured car length by direction, against a typical car
 ```
 
 - **Vehicles only** — YOLO's car, bus and truck classes; people, pets and bikes are
