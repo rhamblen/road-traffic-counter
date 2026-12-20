@@ -563,7 +563,8 @@ function initCalibrate() {
       $("use-suggestion").hidden = Math.abs(sc.suggested_pct - now) < 1.5;
       $("use-suggestion").onclick = () => {
         $("d-corr").value = sc.suggested_pct;
-        $("speed-msg").textContent = "Correction set — press Save calibration, then Recalculate.";
+        $("save-recalc").checked = true;
+        $("speed-msg").textContent = "Correction set — press Save calibration (stored vehicles will be recalculated too).";
         $("d-corr").scrollIntoView({ block: "center" });
       };
     }
@@ -619,7 +620,19 @@ function initCalibrate() {
   });
   $("save-road").addEventListener("click", () => act("PUT", "/api/calibration/road", { road }, "road-msg"));
   $("reset-road").addEventListener("click", () => act("DELETE", "/api/calibration/road", null, "road-msg"));
-  $("save-speed").addEventListener("click", () => act("PUT", "/api/calibration/speed", speedBody(), "speed-msg"));
+  $("save-speed").addEventListener("click", async () => {
+    await act("PUT", "/api/calibration/speed", speedBody(), "speed-msg");
+    if ($("save-recalc").checked && $("speed-msg").textContent === "Saved.") {
+      $("speed-msg").textContent = "Saved. Recalculating…";
+      try {
+        const r = await api("POST", "/api/calibration/recalculate");
+        show(r);
+        $("speed-msg").textContent = `Saved, and ${r.recalculated} stored vehicles recalculated.`;
+      } catch (e) {
+        $("speed-msg").textContent = "Saved, but recalculating failed: " + e.message;
+      }
+    }
+  });
   $("reset-speed").addEventListener("click", () => {
     if (confirm("Remove the speed calibration? Vehicles will be counted but not timed until it is set again.")) {
       act("DELETE", "/api/calibration/speed", null, "speed-msg");

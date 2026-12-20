@@ -175,3 +175,4 @@ code { background: var(--panel-2); padding: 0.05rem 0.3rem; border-radius: 4px; 
   width: 5.5rem; background: var(--panel-2); color: var(--text); border: 1px solid var(--border);
   border-radius: 6px; padding: 0.3rem 0.4rem; font: inherit; color-scheme: dark;
 }
+label.check { display: flex; align-items: center; gap: 0.4rem; margin-top: 0.6rem; }

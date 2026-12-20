@@ -40,6 +40,8 @@ All notable changes to this project are documented here. The format follows
     the middle length of recent vehicles with a typical car (4.3 m) and suggests a
     correction, and **Recalculate** works out every stored track's speed and length again
     with the saved calibration. Existing databases get the new columns on start.
+    A tick box by **Save calibration** recalculates them in the same step, so a new
+    correction applies to past vehicles as well as new ones.
   - Live page: the last vehicle's speed in the status line; `/api/status` says whether
     speed is calibrated and whether frame times come from the stream.
 - **Phase 1 — counter and live page.**
