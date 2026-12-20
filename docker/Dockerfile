@@ -15,10 +15,11 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt \
  && pip uninstall -y opencv-python && pip install --no-cache-dir --force-reinstall --no-deps opencv-python-headless
 
-# Bake the model in, so the container needs no internet at run time
+# Bake the models in, so the container needs no internet at run time: the vehicle
+# detector, and YOLOE prompt-free for finding wheels (wheelbase, ADR 0008)
 RUN mkdir -p /srv/models && cd /srv/models \
- && YOLO_CONFIG_DIR=/tmp python -c "from ultralytics import YOLO; YOLO('yolo11m.pt')" \
- && ls -la /srv/models/yolo11m.pt
+ && YOLO_CONFIG_DIR=/tmp python -c "from ultralytics import YOLO; YOLO('yolo11m.pt'); YOLO('yoloe-11s-seg-pf.pt')" \
+ && ls -la /srv/models/yolo11m.pt /srv/models/yoloe-11s-seg-pf.pt
 
 COPY app ./app
 RUN mkdir -p /data && chown -R 99:100 /data

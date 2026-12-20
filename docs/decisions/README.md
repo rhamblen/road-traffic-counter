@@ -9,5 +9,6 @@
 | [0005](0005-night-headlights.md) | At night, follow headlights instead of YOLO | Accepted |
 | [0006](0006-per-vehicle-speed-records.md) | Keep one record per vehicle, with its speed | Accepted (narrows 0004) |
 | [0007](0007-calibration-on-the-web-page.md) | Calibrate from the web page, not .env | Accepted |
+| [0008](0008-wheelbase-and-wheel-line.md) | Wheelbase check; measure length and speed on the wheel line | Accepted |
 
 Format: Status, Date, Context, Decision, Consequences.

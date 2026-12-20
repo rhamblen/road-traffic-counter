@@ -101,32 +101,40 @@ def test_size_check_and_recalculate(client):
     ts = datetime.now().timestamp()
     # a car's boxes: 30 frames, moving right 8 px a frame, 120 px wide
     boxes = [(ts + i / 30, 150 + 8 * i, 270 + 8 * i, 190 - 2 * i) for i in range(20)]
+    store.set_setting("size_check_since", None)
     for k in range(12):
-        store.add_vehicle(ts + k, RIGHT, "day", 1.0, "ok", None, 120, 2.0, pack_track(boxes), "car")
+        store.add_vehicle(ts + k, RIGHT, "day", 1.0, "ok", None, 120, 2.0, pack_track(boxes), "car",
+                          [[160, 188], [240, 170]], 2.0)
     store.add_vehicle(ts + 20, RIGHT, "day", 1.0, "ok", None, 300, 9.0, pack_track(boxes), "bus")
     v = client.get("/api/calibration").json()
     assert v["size_check"]["cars"] == 12 and v["size_check"]["median_m"] == 2.0
+    assert v["size_check"]["reference_m"] == 2.7
     r = client.post("/api/calibration/recalculate").json()
     assert r["recalculated"] == 13
     cars = store.vehicles()
     assert all(c["speed_mph"] != 1.0 and c["length_m"] != 2.0 for c in cars)
+    assert all(c["wheelbase_m"] not in (None, 2.0) for c in cars if c["kind"] == "car")
 
 
 def test_validation_page_and_api(client):
     from app.store import LEFT, RIGHT
     store = client.app.state.store
     ts = datetime.now().timestamp()
-    for k, (d, length) in enumerate([(RIGHT, 4.0), (RIGHT, 4.4), (LEFT, 3.0), (LEFT, 3.2), (RIGHT, 9.5)]):
-        store.add_vehicle(ts + k, d, "day", 30.0, "ok", None, 150.0, length, None, "car")
+    for k, (d, length, wb) in enumerate([(RIGHT, 4.0, 2.6), (RIGHT, 4.4, 2.8), (LEFT, 3.0, 2.4),
+                                         (LEFT, 3.2, 2.5), (RIGHT, 9.5, None)]):
+        store.add_vehicle(ts + k, d, "day", 30.0, "ok", None, 150.0, length, None, "car", None, wb)
     store.add_vehicle(ts + 6, RIGHT, "day", 30.0, "ok", None, 300.0, 11.0, None, "bus")
     store.add_vehicle(ts + 7, LEFT, "day", 30.0, "ok", None, 260.0, 7.0, None, "van/lorry")
     store.add_vehicle(ts + 8, LEFT, "day", 30.0, "ok", None, 160.0, 4.0, None)  # no type: left out
     store.add_vehicle(ts + 9, LEFT, "night", None, "night", None)  # no length: left out
     v = client.get("/api/validation?period=today").json()
     s = v["summary"]
-    assert s["total"]["count"] == 5 and s["to_reading_road"]["median_m"] == 4.4
-    assert s["to_basingbourne_park"]["mean_m"] == 3.1 and s["to_basingbourne_park"]["off_pct"] > 30
-    assert sum(v["histogram"]["to_reading_road"]) == 3 and v["histogram"]["to_reading_road"][-1] == 1
+    assert s["total"]["length"]["count"] == 5 and s["to_reading_road"]["length"]["median_m"] == 4.4
+    assert s["total"]["wheelbase"]["count"] == 4 and s["to_reading_road"]["wheelbase"]["median_m"] == 2.7
+    assert s["to_basingbourne_park"]["wheelbase"]["mean_m"] == 2.45
+    assert s["to_basingbourne_park"]["wheelbase"]["off_pct"] > 8
+    assert sum(v["histogram"]["to_reading_road"]) == 2 and sum(v["histogram"]["to_basingbourne_park"]) == 2
+    assert v["histogram"]["to_basingbourne_park"][6] == 1   # 2.4-2.5 m
     assert v["left_out"] == {"van/lorry": 1, "bus": 1, "no type": 1}
     assert len(v["recent"]) == 8 and v["recent"][0]["kind"] is None and v["recent"][3]["length_m"] == 9.5
     assert client.get("/api/validation?period=year").status_code == 400
@@ -143,13 +151,14 @@ def test_size_check_restarts_on_new_points_unless_recalculated(client):
     old = datetime.now().timestamp() - 3600
     boxes = [(old + i / 30, 150 + 8 * i, 270 + 8 * i, 190 - 2 * i) for i in range(20)]
     for k in range(12):
-        store.add_vehicle(old + k, RIGHT, "day", 20.0, "ok", None, 120, 3.0, pack_track(boxes), "car")
+        store.add_vehicle(old + k, RIGHT, "day", 20.0, "ok", None, 120, 3.0, pack_track(boxes), "car",
+                          [[160, 188], [240, 170]], 2.4)
     assert client.get("/api/calibration").json()["size_check"] is not None
     # new points, no recalculation: the old cars no longer count
     v = client.put("/api/calibration/speed", json={**SPEED, "ab": 15, "cd": 15}).json()
     assert v["size_check"] is None and v["size_since"] and v["recalculated"] is None
-    assert client.get("/api/validation?period=since").json()["summary"]["total"]["count"] == 0
-    assert client.get("/api/validation?period=today").json()["summary"]["total"]["count"] in (0, 12)
+    assert client.get("/api/validation?period=since").json()["summary"]["total"]["wheelbase"]["count"] == 0
+    assert client.get("/api/validation?period=today").json()["summary"]["total"]["wheelbase"]["count"] in (0, 12)
     # reset by hand, then save with recalculation: every stored car re-measured
     client.post("/api/calibration/size-check/reset")
     store.set_setting("size_check_since", None)

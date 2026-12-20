@@ -16,7 +16,7 @@ from fastapi.templating import Jinja2Templates
 
 from . import __version__, config, health as health_check, layout, speedstats, stats, validation
 from .counter import Counter
-from .speed import BAND_NAMES, Calibration, assess, size_check, unpack_track
+from .speed import BAND_NAMES, Calibration, assess, size_check, unpack_track, wheelbase
 from .store import Store, day_key, period_of
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -168,7 +168,7 @@ def _calibration_view(request: Request) -> dict:
         "calibrated": cal is not None,
         "check": cal.check if cal else None,
         "ticks": cal.ticks() if cal else [],
-        "size_check": size_check(request.app.state.store.recent_lengths(since=_size_since(request)),
+        "size_check": size_check(request.app.state.store.recent_wheelbases(since=_size_since(request)),
                                  cal.correction) if cal else None,
         "size_since": _since_text(_size_since(request)),
         "night_band": {
@@ -234,7 +234,8 @@ async def api_preview_speed(request: Request) -> dict:
 async def _recalculate(request: Request) -> int:
     cal = request.app.state.counter.layout.calibration
     return await asyncio.to_thread(request.app.state.store.recalculate,
-                                   lambda track: assess(cal, unpack_track(track)))
+                                   lambda track, wheels: {**assess(cal, unpack_track(track)),
+                                                          "wheelbase_m": wheelbase(cal, wheels)})
 
 
 @app.put("/api/calibration/speed")

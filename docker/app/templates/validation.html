@@ -2,7 +2,7 @@
 {% block title %}Validation · Road traffic counter{% endblock %}
 {% block content %}
 <h1>Validation</h1>
-<p class="muted">How big the counter measures vehicles to be, from the speed calibration. One vehicle's length is rough, but over many the average should be close to a typical car (about <span class="ref">4.3</span> m). If it's short, speeds read low by the same share; if one direction differs from the other, the lanes are calibrated differently. Only vehicles the detector calls a <b>car</b> are averaged: vans, lorries and buses are left out (it sometimes calls a big van a car, or an SUV a van).</p>
+<p class="muted">How big the counter measures cars to be, as a check of the speed calibration. The main figure is the <b>wheelbase</b>: the distance along the road between where the front and back wheels touch it. The tyres are on the road, so it's a true ground distance like the calibration. Over many cars the middle value should be close to a typical car's (about <span class="ref">2.7</span> m; most are 2.4–2.9 m). If it's short, speeds read low by the same share; if one direction differs from the other, the lanes are calibrated differently. Wheels are looked for once per car in daylight, and only cars where both are found clearly get a wheelbase. Each car's length (from its box, along the road) is shown too: rougher, as it includes bumpers and bodywork. Only vehicles the detector calls a <b>car</b> are averaged.</p>
 
 <div class="seg" role="radiogroup" aria-label="Period" id="period">
   <button type="button" role="radio" data-p="since" aria-checked="false">Since calibration</button>
@@ -15,7 +15,7 @@
 <section class="tiles val-tiles">
   {% for key, name in [("total", "All vehicles"), ("to_reading_road", "To " ~ right_name), ("to_basingbourne_park", "To " ~ left_name)] %}
   <div class="tile" data-key="{{ key }}">
-    <div class="label">{{ name }} · average car length</div>
+    <div class="label">{{ name }} · middle wheelbase</div>
     <div class="num">–</div>
     <div class="small detail muted"></div>
   </div>
@@ -25,21 +25,21 @@
 <p class="muted small" id="left-out"></p>
 
 <section class="card">
-  <h2>Spread of measured car lengths</h2>
+  <h2>Spread of measured wheelbases</h2>
   <div class="legend">
     <span class="key"><svg width="14" height="14" aria-hidden="true"><rect x="2" y="1" width="10" height="13" rx="2" fill="#eb6263"/></svg>To {{ right_name }}</span>
     <span class="key"><svg width="14" height="14" aria-hidden="true"><rect x="2" y="1" width="10" height="13" rx="2" fill="#0aac23"/></svg>To {{ left_name }}</span>
-    <span class="key"><svg width="10" height="14" aria-hidden="true"><path d="M5 0V14" stroke="#e6e8ec" stroke-dasharray="3 2"/></svg>Typical car</span>
+    <span class="key"><svg width="10" height="14" aria-hidden="true"><path d="M5 0V14" stroke="#e6e8ec" stroke-dasharray="3 2"/></svg>Typical wheelbase</span>
   </div>
   <div class="chart" id="hist" aria-live="polite"></div>
-  <p class="muted small">Cars are mostly 3.5–5 m. A peak well below the dashed line means the calibration reads short.</p>
+  <p class="muted small">Small hatchbacks are about 2.4–2.5 m, family cars and SUVs 2.6–2.8 m, large estates and executive cars 2.9 m and over. A peak well below the dashed line means the calibration reads short.</p>
 </section>
 
 <section class="card">
   <h2>Latest measured vehicles</h2>
   <table class="counts">
-    <thead><tr><th>Time</th><th>Towards</th><th>Type</th><th>Box width (px)</th><th>Length (m)</th><th>Speed (mph)</th></tr></thead>
-    <tbody id="recent"><tr><td colspan="6" class="muted">Loading…</td></tr></tbody>
+    <thead><tr><th>Time</th><th>Towards</th><th>Type</th><th>Box width (px)</th><th>Wheelbase (m)</th><th>Length (m)</th><th>Speed (mph)</th></tr></thead>
+    <tbody id="recent"><tr><td colspan="7" class="muted">Loading…</td></tr></tbody>
   </table>
 </section>
 <div id="tip" class="tip" hidden></div>

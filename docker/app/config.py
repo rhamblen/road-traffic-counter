@@ -39,6 +39,7 @@ class Settings:
     data_dir: str
     # YOLO weights. The image bakes yolo11m.pt in, so no download at run time.
     model: str
+    wheel_model: str
     # Picture area given to the detector, and the road polygon (1280x720 frame coords).
     # A vehicle counts only if its wheels (box bottom-centre) touch the road polygon.
     crop: tuple[int, int, int, int]
@@ -68,6 +69,7 @@ def load() -> Settings:
         rtsp_url=plain_rtsp(_env("RTSP_URL")),
         data_dir=_env("TC_DATA_DIR", "/data"),
         model=_env("YOLO_MODEL", "/srv/models/yolo11m.pt"),
+        wheel_model=_env("WHEEL_MODEL", "/srv/models/yoloe-11s-seg-pf.pt"),
         crop=tuple(_json("TC_CROP", DEFAULT_CROP)),
         road=[tuple(p) for p in _json("TC_ROAD", DEFAULT_ROAD)],
         night_up=int(_env("TC_NIGHT_UP", "50")),

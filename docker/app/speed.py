@@ -188,6 +188,23 @@ class Calibration:
     def to_ground(self, x: float, y: float) -> tuple[float, float]:
         return apply(self.h, x, y)
 
+    def along_at(self, x: float, across: float) -> float:
+        """The along-road position (m) of the point on the line `across` m from the near
+        kerb that shows at picture column x."""
+        g = invert(self.h)          # ground -> picture
+        c0 = g[0][1] * across + g[0][2]
+        c2 = g[2][1] * across + g[2][2]
+        d = x * g[2][0] - g[0][0]
+        if abs(d) < 1e-12:
+            raise ValueError("that column runs along the road")
+        return (c0 - x * c2) / d
+
+    def climbs_right(self) -> bool:
+        """Whether the road rises to the right in the picture (further along = higher up)."""
+        g = invert(self.h)
+        (xa, ya), (xb, yb) = apply(g, 0, 0), apply(g, 1, 0)
+        return (yb < ya) == (xb > xa)
+
     def ticks(self, step: float = 1.0) -> list[dict]:
         """Lines across the road every `step` m along it, in picture px, for checking by eye."""
         inv = invert(self.h)
@@ -227,14 +244,35 @@ def measure(cal: Calibration | None, samples: list[tuple[float, float, float]]) 
     """
     if cal is None:
         return None, "uncalibrated"
-    if len(samples) < MIN_SAMPLES:
-        return None, "short"
     pts = []
     for t, x, y in samples:
         try:
             pts.append((t, cal.to_ground(x, y)[0]))
         except ValueError:
             continue
+    return measure_along(cal, pts)
+
+
+def wheel_line_positions(cal: Calibration, boxes: list[tuple[float, float, float, float]]) -> list[tuple[float, float]]:
+    """(time, m along the road) of the middle of the car on its near-side wheel line, from
+    its boxes. The box's bottom-centre would do only on a level picture: where the road
+    slopes in the picture, the box's bottom is the lower wheel's height, so its centre
+    lies off the road nearer the camera, where each pixel covers fewer metres, and speeds
+    read low (about 11 % on this camera)."""
+    up = cal.climbs_right()
+    out = []
+    for t, x1, x2, y2 in boxes:
+        w = x2 - x1
+        try:
+            across = cal.to_ground(x1 + 0.2 * w if up else x2 - 0.2 * w, y2)[1]
+            out.append((t, cal.along_at((x1 + x2) / 2, across)))
+        except (ValueError, ZeroDivisionError):
+            continue
+    return out
+
+
+def measure_along(cal: Calibration, pts: list[tuple[float, float]]) -> tuple[float | None, str]:
+    """Speed in mph from (time, m along the road) points; see measure()."""
     if len(pts) < MIN_SAMPLES or pts[-1][0] - pts[0][0] < MIN_SECONDS:
         return None, "short"
     if abs(max(u for _, u in pts) - min(u for _, u in pts)) < MIN_METRES:
@@ -301,9 +339,23 @@ def _median(values: list[float]) -> float:
     return v[n // 2] if n % 2 else (v[n // 2 - 1] + v[n // 2]) / 2
 
 
+def box_length(cal: Calibration, x1: float, x2: float, y2: float) -> float:
+    """A car's length (m) from its box, measured along the road.
+
+    The box's lowest point is the near-side wheel at the lower end of the car (a fifth of
+    the way in). The line along the road through it runs under both near-side wheels; the
+    car's ends are where the box's left and right edges cross that line. (Measuring both
+    ends at the height of the box's bottom instead cuts across the road wherever the road
+    slopes in the picture, and reads cars far too short.)"""
+    w = x2 - x1
+    low = x1 + 0.2 * w if cal.climbs_right() else x2 - 0.2 * w
+    across = cal.to_ground(low, y2)[1]
+    return abs(cal.along_at(x2, across) - cal.along_at(x1, across))
+
+
 def car_size(cal: Calibration | None, boxes: list[tuple[float, float, float, float]]) -> tuple[float | None, float | None]:
-    """(box width in px, length in m) as medians over the frames. The length is the distance
-    along the road between the box's bottom corners, so it is a rough size: good for
+    """(box width in px, length in m) as medians over the frames. The length includes
+    bumpers and body overhang and varies a lot between cars, so it is a rough size: good for
     checking the calibration over many cars, not for one car."""
     if not boxes:
         return None, None
@@ -313,25 +365,41 @@ def car_size(cal: Calibration | None, boxes: list[tuple[float, float, float, flo
     lengths = []
     for _, x1, x2, y2 in boxes:
         try:
-            lengths.append(abs(cal.to_ground(x2, y2)[0] - cal.to_ground(x1, y2)[0]) * cal.correction)
-        except ValueError:
+            lengths.append(box_length(cal, x1, x2, y2) * cal.correction)
+        except (ValueError, ZeroDivisionError):
             continue
     return px, (round(_median(lengths), 2) if lengths else None)
 
 
 def assess(cal: Calibration | None, boxes: list[tuple[float, float, float, float]]) -> dict:
     """Everything worked out for one vehicle from its boxes: speed, why not, width, length."""
-    mph, quality = measure(cal, [(t, (x1 + x2) / 2, y2) for t, x1, x2, y2 in boxes])
+    mph, quality = (measure_along(cal, wheel_line_positions(cal, boxes)) if cal is not None
+                    else (None, "uncalibrated"))
     px, length = car_size(cal, boxes)
     return {"speed_mph": mph, "quality": quality, "px_width": px, "length_m": length}
 
 
-def size_check(lengths: list[float], correction: float) -> dict | None:
-    """How the measured car lengths compare with a typical car, and the correction (%) that
-    would bring their median to REFERENCE_CAR_M."""
-    if len(lengths) < 10:
+TYPICAL_WHEELBASE_M = 2.7   # a typical UK car (most are 2.4-2.9 m)
+
+
+def wheelbase(cal: Calibration | None, wheels) -> float | None:
+    """Distance along the road (m) between a car's two wheel contact points [(x, y), (x, y)]
+    in frame px. They are on the road, so unlike the box length this is a true ground distance."""
+    if cal is None or not wheels or len(wheels) != 2:
         return None
-    med = _median(lengths)
-    pct = (correction * REFERENCE_CAR_M / med - 1) * 100
-    return {"cars": len(lengths), "median_m": round(med, 2), "reference_m": REFERENCE_CAR_M,
+    try:
+        a, b = (cal.to_ground(x, y)[0] for x, y in wheels)
+    except ValueError:
+        return None
+    return round(abs(b - a) * cal.correction, 2)
+
+
+def size_check(values: list[float], correction: float, reference: float = TYPICAL_WHEELBASE_M) -> dict | None:
+    """How the measured wheelbases (or lengths, with reference=REFERENCE_CAR_M) compare with
+    a typical car, and the correction (%) that would bring their median to the reference."""
+    if len(values) < 10:
+        return None
+    med = _median(values)
+    pct = (correction * reference / med - 1) * 100
+    return {"cars": len(values), "median_m": round(med, 2), "reference_m": reference,
             "suggested_pct": round(max(-30.0, min(30.0, pct)), 1)}

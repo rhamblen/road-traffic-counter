@@ -25,9 +25,10 @@ from datetime import datetime, timedelta
 RIGHT = "to_reading_road"        # vehicles moving left-to-right in the picture
 LEFT = "to_basingbourne_park"    # vehicles moving right-to-left in the picture
 COLUMNS = ["period", RIGHT, LEFT, "total"]
-VEHICLE_COLUMNS = ["ts", "period", "direction", "mode", "kind", "speed_mph", "quality", "gap_s", "px_width", "length_m"]
+VEHICLE_COLUMNS = ["ts", "period", "direction", "mode", "kind", "speed_mph", "quality", "gap_s", "px_width", "length_m", "wheelbase_m"]
 # Columns added after the first release of the vehicles table: added to an existing database
-_LATER_COLUMNS = {"px_width": "REAL", "length_m": "REAL", "track": "TEXT", "kind": "TEXT"}
+_LATER_COLUMNS = {"px_width": "REAL", "length_m": "REAL", "track": "TEXT", "kind": "TEXT",
+                  "wheels": "TEXT", "wheelbase_m": "REAL"}
 
 
 def period_of(when: datetime) -> str:
@@ -92,7 +93,8 @@ class Store:
     def add_vehicle(self, ts: float, direction: str, mode: str, speed_mph: float | None,
                     quality: str, gap_s: float | None, px_width: float | None = None,
                     length_m: float | None = None, track: dict | None = None,
-                    kind: str | None = None) -> None:
+                    kind: str | None = None, wheels: list | None = None,
+                    wheelbase_m: float | None = None) -> None:
         """One counted vehicle's record. Call add() as well for the hourly count."""
         if direction not in (RIGHT, LEFT):
             raise ValueError(direction)
@@ -100,26 +102,38 @@ class Store:
         with self._lock:
             self._db.execute(
                 "INSERT INTO vehicles (ts, period, direction, mode, speed_mph, quality, gap_s,"
-                " px_width, length_m, track, kind) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " px_width, length_m, track, kind, wheels, wheelbase_m)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (ts, period, direction, mode, speed_mph, quality, gap_s, px_width, length_m,
-                 json.dumps(track, separators=(",", ":")) if track else None, kind),
+                 json.dumps(track, separators=(",", ":")) if track else None, kind,
+                 json.dumps(wheels, separators=(",", ":")) if wheels else None, wheelbase_m),
             )
             self._db.commit()
 
     def recalculate(self, work) -> int:
-        """Work out every stored track again: work(track dict) returns the new speed_mph,
-        quality and length_m. Vehicles without a track (night, or before tracks were kept)
-        are left as they are. Returns how many were updated."""
+        """Work out every stored track again: work(track dict, wheels or None) returns the new
+        speed_mph, quality, length_m and wheelbase_m. Vehicles without a track (night, or
+        before tracks were kept) are left as they are. Returns how many were updated."""
         with self._lock:
-            rows = self._db.execute("SELECT id, track FROM vehicles WHERE track IS NOT NULL").fetchall()
+            rows = self._db.execute("SELECT id, track, wheels FROM vehicles WHERE track IS NOT NULL").fetchall()
         updates = []
-        for vid, track in rows:
-            r = work(json.loads(track))
-            updates.append((r["speed_mph"], r["quality"], r["length_m"], vid))
+        for vid, track, wheels in rows:
+            r = work(json.loads(track), json.loads(wheels) if wheels else None)
+            updates.append((r["speed_mph"], r["quality"], r["length_m"], r.get("wheelbase_m"), vid))
         with self._lock:
-            self._db.executemany("UPDATE vehicles SET speed_mph = ?, quality = ?, length_m = ? WHERE id = ?", updates)
+            self._db.executemany("UPDATE vehicles SET speed_mph = ?, quality = ?, length_m = ?,"
+                                 " wheelbase_m = ? WHERE id = ?", updates)
             self._db.commit()
         return len(updates)
+
+    def recent_wheelbases(self, n: int = 200, since: float | None = None) -> list[float]:
+        """Wheelbases of the latest n cars (not vans, lorries or buses), for the size check,
+        passing at or after `since` (epoch s) if given."""
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT wheelbase_m FROM vehicles WHERE wheelbase_m IS NOT NULL AND kind = 'car'"
+                " AND ts >= ? ORDER BY ts DESC LIMIT ?", (since or 0, n)).fetchall()
+        return [r[0] for r in rows]
 
     def recent_lengths(self, n: int = 200, since: float | None = None) -> list[float]:
         """Lengths of the latest n timed cars (not vans, lorries or buses), for the size check,
@@ -147,13 +161,13 @@ class Store:
         out = io.StringIO()
         w = csv.writer(out, lineterminator="\n")
         w.writerow(["time", "direction", "mode", "kind", "speed_mph", "band", "quality", "gap_s",
-                    "px_width", "length_m"])
+                    "px_width", "length_m", "wheelbase_m"])
         blank = lambda v: "" if v is None else v  # noqa: E731
         for r in self.vehicles(first_day, last_day):
             w.writerow([datetime.fromtimestamp(r["ts"]).strftime("%Y-%m-%d %H:%M:%S"), r["direction"],
                         r["mode"], blank(r["kind"]), blank(r["speed_mph"]), band_of(r["speed_mph"]), r["quality"],
                         "" if r["gap_s"] is None else round(r["gap_s"], 1),
-                        blank(r["px_width"]), blank(r["length_m"])])
+                        blank(r["px_width"]), blank(r["length_m"]), blank(r["wheelbase_m"])])
         return out.getvalue()
 
     def get_setting(self, key: str, default=None):

@@ -195,8 +195,74 @@ def test_pack_and_unpack_track_and_recalculate():
 
 def test_size_check_suggests_correction():
     from app.speed import size_check
-    assert size_check([4.0] * 5, 1.0) is None  # too few cars
-    s = size_check([4.0] * 20, 1.0)
-    assert s["median_m"] == 4.0 and s["suggested_pct"] == 7.5
-    assert size_check([4.3] * 20, 1.08)["suggested_pct"] == 8.0  # already corrected
-    assert size_check([2.0] * 20, 1.0)["suggested_pct"] == 30.0   # capped
+    assert size_check([2.5] * 5, 1.0) is None  # too few cars
+    s = size_check([2.5] * 20, 1.0)
+    assert s["median_m"] == 2.5 and s["suggested_pct"] == 8.0 and s["reference_m"] == 2.7
+    assert size_check([2.7] * 20, 1.08)["suggested_pct"] == 8.0  # already corrected
+    assert size_check([1.5] * 20, 1.0)["suggested_pct"] == 30.0   # capped
+    assert size_check([4.0] * 20, 1.0, reference=4.3)["suggested_pct"] == 7.5  # lengths
+
+
+def _road_climbing_right():
+    """A road that rises to the right in the picture, 6 m across, A-B 4 m along."""
+    from app.speed import Calibration
+    return Calibration.from_dict({"points": [[165, 196], [357, 134], [151, 156], [291, 110]],
+                                  "ab": 4, "cd": 4, "ac": 6, "bd": 6})
+
+
+def _car_box(cal, back):
+    """The box (left, right, bottom) of a 4.3 m car whose back is `back` m along the road,
+    its near wheels on the line 1.5 m out from the near kerb, 0.8 m in from each end (a 2.7 m
+    wheelbase): the box's ends are the car's ends, its bottom the lower wheel's contact."""
+    from app.speed import apply, invert
+    inv = invert(cal.h)
+    xa = apply(inv, back, 1.5)[0]
+    xb = apply(inv, back + 4.3, 1.5)[0]
+    y2 = max(apply(inv, back + 0.8, 1.5)[1], apply(inv, back + 3.5, 1.5)[1])
+    return xa, xb, y2
+
+
+def test_box_length_follows_the_road():
+    from app.speed import box_length
+    cal = _road_climbing_right()
+    assert cal.climbs_right()
+    xa, xb, y2 = _car_box(cal, 0.5)
+    got = box_length(cal, xa, xb, y2)
+    assert abs(got - 4.3) < 0.3
+    # the old way (both ends at the box bottom's height) reads far too short
+    flat = abs(cal.to_ground(xb, y2)[0] - cal.to_ground(xa, y2)[0])
+    assert flat < 3.5
+
+
+def test_speed_follows_the_wheel_line():
+    from app.speed import measure, measure_along, wheel_line_positions
+    cal = _road_climbing_right()
+    boxes = []
+    for i in range(20):  # moving 13.4 m/s (30 mph), 30 fps
+        t = i / 30
+        boxes.append((t, *_car_box(cal, -2 + 13.4 * t)))
+    mph, quality = measure_along(cal, wheel_line_positions(cal, boxes))
+    assert quality == "ok" and abs(mph - 30) < 1.0
+    # the old way (box bottom-centre) reads low
+    old, _ = measure(cal, [(t, (x1 + x2) / 2, y2) for t, x1, x2, y2 in boxes])
+    assert old < 28
+
+
+def test_wheelbase_from_contact_points():
+    from app.speed import apply, invert, wheelbase
+    cal = _road_climbing_right()
+    inv = invert(cal.h)
+    a, b = apply(inv, 1.0, 2.0), apply(inv, 3.7, 2.0)
+    assert wheelbase(cal, [a, b]) == 2.7
+    assert wheelbase(cal, None) is None and wheelbase(None, [a, b]) is None
+
+
+def test_wheel_pair_picking():
+    from app.wheels import pick_pair
+    box = (100, 50, 300, 130)          # 200 px wide car
+    finds = [(140, 128, 30, 0.4), (142, 127, 28, 0.2),   # back wheel found twice
+             (250, 110, 28, 0.3),                        # front wheel
+             (200, 70, 30, 0.9),                         # something high up: not a wheel
+             (180, 129, 5, 0.8)]                         # too small
+    assert pick_pair(finds, box) == [(140, 128), (250, 110)]
+    assert pick_pair([(140, 128, 30, 0.4)], box) is None

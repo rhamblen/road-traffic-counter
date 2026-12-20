@@ -555,10 +555,10 @@ function initCalibrate() {
     if (!v.calibrated) {
       $("size-check").textContent = "Needs a speed calibration first.";
     } else if (!sc) {
-      $("size-check").textContent = "Not enough timed cars yet (10 needed) — check back later.";
+      $("size-check").textContent = "Not enough cars with a wheelbase yet (10 needed) — check back later in daylight.";
     } else {
       const now = Number($("d-corr").value || 0);
-      $("size-check").innerHTML = `The last ${sc.cars} timed vehicles measure <b>${sc.median_m} m</b> long in the middle, against about ${sc.reference_m} m for a typical car. ` +
+      $("size-check").innerHTML = `The last ${sc.cars} cars' wheelbases measure <b>${sc.median_m} m</b> in the middle, against about ${sc.reference_m} m for a typical car. ` +
         (Math.abs(sc.suggested_pct - now) < 1.5 ? "That matches the current correction." :
           `That suggests a correction of <b>${sc.suggested_pct > 0 ? "+" : ""}${sc.suggested_pct} %</b> (now ${now} %).`);
       $("use-suggestion").hidden = Math.abs(sc.suggested_pct - now) < 1.5;
@@ -665,7 +665,7 @@ function drawHistogram(box, data) {
   const W = 900, H = 240, L = 40, Rm = 8, T = 10, B = 28, pw = W - L - Rm, ph = H - T - B;
   const { step, top } = niceAxis(Math.max(0, ...hr, ...hl));
   const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, class: "bars", role: "img",
-    "aria-label": "Histogram of measured vehicle lengths by direction" });
+    "aria-label": "Histogram of measured wheelbases by direction" });
   for (let i = 0; i <= top / step; i++) {
     const v = step * i, y = T + ph - (v / top) * ph;
     svg.append(svgEl("line", { x1: L, x2: W - Rm, y1: y, y2: y, class: i ? "grid" : "base" }));
@@ -674,26 +674,26 @@ function drawHistogram(box, data) {
   const slot = pw / n, bw = Math.max(2, (slot - 6) / 2), hits = [];
   for (let i = 0; i < n; i++) {
     const x0 = L + slot * i;
-    if (i % 2 === 0) svg.append(svgEl("text", { x: x0, y: H - 10, class: "xtick" }, data.bins[i] + " m"));
+    if (i % 2 === 0) svg.append(svgEl("text", { x: x0, y: H - 10, class: "xtick" }, data.bins[i].toFixed(1) + " m"));
     [[hr[i], SERIES_COLOUR[R], 0], [hl[i], SERIES_COLOUR[Lf], 1]].forEach(([v, c, k]) => {
       if (!v) return;
       const h = Math.max(1, (v / top) * ph);
       svg.append(svgEl("rect", { x: x0 + 3 + k * bw, y: T + ph - h, width: bw - 1, height: h, fill: c, rx: 2 }));
     });
     const hit = svgEl("rect", { x: x0, y: T, width: slot, height: ph, class: "hit", tabindex: 0,
-      "aria-label": `${data.bins[i]}–${data.bins[i + 1]} m: ${hr[i] + hl[i]} vehicles` });
+      "aria-label": `${data.bins[i]}–${data.bins[i + 1]} m: ${hr[i] + hl[i]} cars` });
     const say = () => {
       const r = hit.getBoundingClientRect();
-      showTip(`${data.bins[i]}–${data.bins[i + 1]}${i === n - 1 ? "+" : ""} m\nTo Reading Road: ${hr[i]}\nTo Basingbourne Park: ${hl[i]}`,
+      showTip(`${i === 0 ? "under " + data.bins[1] : data.bins[i] + "–" + data.bins[i + 1]}${i === n - 1 ? "+" : ""} m\nTo Reading Road: ${hr[i]}\nTo Basingbourne Park: ${hl[i]}`,
         r.left + r.width / 2, r.top + 20);
     };
     hit.addEventListener("mouseenter", say); hit.addEventListener("focus", say);
     hit.addEventListener("mouseleave", hideTip); hit.addEventListener("blur", hideTip);
     hits.push(hit);
   }
-  const rx = L + (data.reference_m / data.bins[n]) * pw;
+  const rx = L + ((data.reference_m - data.bins[0]) / (data.bins[n] - data.bins[0])) * pw;
   svg.append(svgEl("line", { x1: rx, x2: rx, y1: T, y2: T + ph, stroke: "#e6e8ec", "stroke-dasharray": "4 3" }));
-  svg.append(svgEl("text", { x: rx + 4, y: T + 12, class: "ytick", style: "text-anchor:start" }, `typical car ${data.reference_m} m`));
+  svg.append(svgEl("text", { x: rx + 4, y: T + 12, class: "ytick", style: "text-anchor:start" }, `typical ${data.reference_m} m`));
   hits.forEach((h) => svg.append(h));
   box.replaceChildren(svg);
 }
@@ -704,17 +704,20 @@ function initValidation() {
     try {
       const d = await api("GET", `/api/validation?period=${period}`);
       document.querySelectorAll(".val-tiles .tile").forEach((t) => {
-        const s = d.summary[t.dataset.key];
+        const g = d.summary[t.dataset.key], s = g.wheelbase, l = g.length;
+        const offText = (o) => o > 0 ? `reads ${o} % short` : o < 0 ? `reads ${-o} % long` : "matches";
+        const lenText = l.count
+          ? `length: middle ${l.median_m} m from ${l.count} cars (typical ${d.reference_length_m} m) · box ${g.mean_px} px wide`
+          : "";
         if (!s.count) {
           t.querySelector(".num").textContent = "–";
-          t.querySelector(".detail").textContent = "No measured vehicles in this period.";
+          t.querySelector(".detail").innerHTML = "No wheelbases measured in this period yet." + (lenText ? "<br>" + lenText : "");
           return;
         }
-        t.querySelector(".num").textContent = s.mean_m + " m";
-        const off = s.off_pct > 0 ? `reads ${s.off_pct} % short` : s.off_pct < 0 ? `reads ${-s.off_pct} % long` : "matches";
+        t.querySelector(".num").textContent = s.median_m + " m";
         t.querySelector(".detail").innerHTML =
-          `middle ${s.median_m} m · most ${s.p10_m}–${s.p90_m} m · ${s.count} cars<br>` +
-          `box ${s.mean_px} px wide on average · against a typical car it ${off}`;
+          `most ${s.p10_m}–${s.p90_m} m · ${s.count} cars · against a typical car it ${offText(s.off_pct)}` +
+          (lenText ? "<br>" + lenText : "");
       });
       drawHistogram($("hist"), d);
       const lo = d.left_out, parts = [];
@@ -724,8 +727,8 @@ function initValidation() {
       $("left-out").textContent = parts.length ? "Left out of the averages: " + parts.join(", ") + "." : "";
       const names = { to_reading_road: "Reading Road", to_basingbourne_park: "Basingbourne Park" };
       $("recent").innerHTML = d.recent.length ? d.recent.map((r) =>
-        `<tr class="${r.kind === "car" ? "" : "muted"}"><td>${r.time}</td><td>${names[r.direction]}</td><td>${r.kind ?? "–"}</td><td>${r.px_width ?? "–"}</td><td>${r.length_m}</td><td>${r.speed_mph ?? "–"}</td></tr>`).join("")
-        : `<tr><td colspan="6" class="muted">No measured vehicles in this period.</td></tr>`;
+        `<tr class="${r.kind === "car" ? "" : "muted"}"><td>${r.time}</td><td>${names[r.direction]}</td><td>${r.kind ?? "–"}</td><td>${r.px_width ?? "–"}</td><td>${r.wheelbase_m ?? "–"}</td><td>${r.length_m ?? "–"}</td><td>${r.speed_mph ?? "–"}</td></tr>`).join("")
+        : `<tr><td colspan="7" class="muted">No measured vehicles in this period.</td></tr>`;
     } catch (e) {
       $("hist").textContent = "Couldn't load: " + e.message;
     }

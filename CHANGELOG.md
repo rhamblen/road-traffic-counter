@@ -6,7 +6,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Car length and speed are measured on the car's near-side wheel line, following the road
+  (ADR 0008). Both ends of the box used to be taken at the height of its bottom edge,
+  which cuts across the road where it slopes in the picture: lengths read about 40 %
+  short and speeds about 11 % low. Recalculate to update stored vehicles.
+
 ### Added
+
+- **Wheelbase** for each car by day (`wheelbase_m`, and the wheel contact points): YOLOE
+  prompt-free finds the near-side wheels on the car's clearest picture. The size check
+  and the Validation tab now compare the middle wheelbase with a typical 2.7 m; length is
+  shown alongside. The wheel model is baked into the image.
 
 - **Phase 4 — daytime speed bands** (ADR 0006, 0007).
   - Each counted vehicle gets a record (`vehicles` table): time, direction, day/night,

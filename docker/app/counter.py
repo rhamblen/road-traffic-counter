@@ -20,7 +20,8 @@ from . import layout as layout_mod
 from .config import Settings
 from .store import LEFT, RIGHT, Store, period_of
 from .night import LightFinder, LightTracker, ModeSwitch, is_infrared
-from .speed import FrameClock, assess, pack_track
+from .speed import FrameClock, assess, pack_track, wheelbase
+from .wheels import WheelFinder, snapshot
 from .tracking import Tracker
 
 log = logging.getLogger("counter")
@@ -131,6 +132,8 @@ class Counter:
         clock = FrameClock()
         last_pass: dict[str, float] = {}
         band_new = 0
+        finder_w = WheelFinder(self.s.wheel_model)
+        snaps: dict = {}     # track id -> clearest picture of that car so far
 
         def build():
             lay = self.layout
@@ -202,6 +205,14 @@ class Counter:
                         dets.append((tid, bx1 + x0, by1 + y0, bx2 + x0, by2 + y0, VEHICLES.get(cls)))
             # Day tracks still open at dusk close by timeout, so always update the tracker
             finished += tracker.update(now, dets)
+            # Keep each car's clearest picture (box nearest the middle and clear of the
+            # area's sides) for finding its wheels when it has passed
+            middle = (x0 + x1) / 2
+            for tid, bx1, by1, bx2, by2, _ in dets:
+                if bx1 > x0 + 6 and bx2 < x1 - 6:
+                    old = snaps.get(tid)
+                    if old is None or abs((bx1 + bx2) / 2 - middle) < old.score:
+                        snaps[tid] = snapshot(frame, (bx1, by1, bx2, by2), middle)
 
             for passed in finished:
                 first_seen, sign = passed[0], passed[1]
@@ -210,12 +221,20 @@ class Counter:
                 self.store.add(period_of(when), direction)
                 samples = getattr(passed, "samples", None)
                 track, px, length, kind = None, None, None, getattr(passed, "kind", None)
+                wheels, wb = None, None
                 if samples is None:  # a night (headlight) vehicle: no speed yet
                     mph, quality, mid = None, "night", first_seen
                 else:
                     r = assess(lay.calibration, passed.boxes)
                     mph, quality, px, length = r["speed_mph"], r["quality"], r["px_width"], r["length_m"]
                     track = pack_track(passed.boxes)
+                    snap = snaps.pop(getattr(passed, "tid", None), None)
+                    if kind == "car" and snap is not None:
+                        try:
+                            wheels = finder_w.find(snap)
+                        except Exception:  # never let the wheel check stop the counting
+                            log.exception("wheel finder failed")
+                        wb = wheelbase(lay.calibration, wheels)
                     mid = (passed.first + passed.last) / 2
                     lay.band.add(passed.heights)
                     band_new += 1
@@ -226,12 +245,16 @@ class Counter:
                 gap = mid - prev if prev is not None and 0 <= mid - prev <= GAP_LIMIT else None
                 last_pass[direction] = mid
                 self.store.add_vehicle(first_seen, direction, self.mode if samples is None else "day",
-                                       mph, quality, gap, px, length, track, kind)
+                                       mph, quality, gap, px, length, track, kind, wheels, wb)
                 name = self.s.right_name if sign > 0 else self.s.left_name
                 self.last_vehicle = {"time": when.strftime("%H:%M:%S"), "towards": name, "mph": mph,
-                                     "length_m": length, "kind": kind}
+                                     "length_m": length, "kind": kind, "wheelbase_m": wb}
                 log.info("vehicle towards %s (%s)%s", name, self.mode,
                          f" {mph} mph" if mph is not None else f" [{quality}]")
+
+            # Pictures of cars no longer tracked (not counted, or already done) aren't needed
+            for tid in [k for k in snaps if k not in tracker.tracks]:
+                del snaps[tid]
 
             # Live picture of the counting area: counting outline + current detections
             view = area.copy()

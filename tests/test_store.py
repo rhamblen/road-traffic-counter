@@ -62,9 +62,9 @@ def test_vehicle_records_and_csv(tmp_path):
     assert [r["direction"] for r in rows] == [RIGHT, LEFT]
     assert rows[0]["period"] == "261220-1000-1100" and rows[0]["speed_mph"] == 31.4
     lines = s.vehicles_csv().strip().splitlines()
-    assert lines[0] == "time,direction,mode,kind,speed_mph,band,quality,gap_s,px_width,length_m"
-    assert lines[1] == "2026-12-20 10:15:00,to_reading_road,day,car,31.4,on,ok,4.2,,"
-    assert lines[2] == "2026-12-20 10:16:00,to_basingbourne_park,night,,,unmeasured,night,,,"
+    assert lines[0] == "time,direction,mode,kind,speed_mph,band,quality,gap_s,px_width,length_m,wheelbase_m"
+    assert lines[1] == "2026-12-20 10:15:00,to_reading_road,day,car,31.4,on,ok,4.2,,,"
+    assert lines[2] == "2026-12-20 10:16:00,to_basingbourne_park,night,,,unmeasured,night,,,,"
     with pytest.raises(ValueError):
         s.add_vehicle(ts, "sideways", "day", None, "short", None)
 
@@ -95,8 +95,13 @@ def test_recalculate_tracks(tmp_path):
     ts = datetime(2026, 12, 20, 10, 15).timestamp()
     s.add_vehicle(ts, RIGHT, "day", 15.0, "ok", None, 120.0, 2.1, {"t0": ts, "f": [[0, 100, 220, 180]]}, "car")
     s.add_vehicle(ts + 5, LEFT, "night", None, "night", None)  # no track: left alone
-    n = s.recalculate(lambda track: {"speed_mph": 30.0, "quality": "ok", "length_m": 4.2})
+    s.add_vehicle(ts + 9, RIGHT, "day", 15.0, "ok", None, 120.0, 2.1, {"t0": ts, "f": [[0, 100, 220, 180]]},
+                  "car", [[100, 180], [200, 170]], 2.4)
+    n = s.recalculate(lambda track, wheels: {"speed_mph": 30.0, "quality": "ok", "length_m": 4.2,
+                                             "wheelbase_m": 2.7 if wheels else None})
     rows = s.vehicles()
-    assert n == 1 and rows[0]["speed_mph"] == 30.0 and rows[0]["length_m"] == 4.2
+    assert n == 2 and rows[0]["speed_mph"] == 30.0 and rows[0]["length_m"] == 4.2
     assert rows[1]["quality"] == "night"
-    assert s.recent_lengths() == [4.2]
+    assert s.recent_lengths() == [4.2, 4.2]
+    assert rows[0]["wheelbase_m"] is None and rows[2]["wheelbase_m"] == 2.7
+    assert s.recent_wheelbases() == [2.7]

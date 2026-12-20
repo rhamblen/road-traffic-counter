@@ -78,6 +78,7 @@ class Passed(NamedTuple):
     heights: list[tuple[float, float]]
     boxes: list[tuple[float, float, float, float]] = []
     kind: str | None = None   # the detector's most frequent label for it
+    tid: int | None = None    # its track id, to match it with the counter's picture of it
 
 
 def iou(a: tuple[float, float, float, float], b: tuple[float, float, float, float]) -> float:
@@ -174,5 +175,5 @@ class Tracker:
             move = movement(t.edges, self.crop)
             if abs(move) >= MIN_TRAVEL:
                 done.append(Passed(t.first, 1 if move > 0 else -1, t.last, t.samples, t.heights, t.boxes,
-                                   max(t.kinds, key=t.kinds.get) if t.kinds else None))
+                                   max(t.kinds, key=t.kinds.get) if t.kinds else None, tid))
         return done
