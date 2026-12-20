@@ -10,8 +10,9 @@ measured on site with a tape:
     near side   A ─────────── B
 
 The distances A–B, C–D, A–C and B–D place the four corners on the ground in metres;
-the diagonal A–D, if given, fixes the shape exactly (otherwise C is taken as straight
-across from A and D from B, and C–D becomes a check). A perspective correction
+the diagonal A–D, if given, fixes the shape exactly. Without it the two kerbs are taken as
+parallel, which with the four distances fixes the shape too: C–D can be longer than A–B
+(points on the far kerb spread wider, where the picture covers more road). A perspective correction
 (homography) from the four picture points to the four ground points then turns any
 point on the road surface in the picture into metres. "Along the road" is the A→B
 direction.
@@ -138,11 +139,24 @@ def ground_points(m: dict) -> tuple[list[tuple[float, float]], dict]:
         if c[1] < 0:  # must be across the road from A, like D
             raise ValueError("C comes out on the wrong side — check the measurements")
         check = {"measured": "C–D", "error_m": 0.0, "note": "shape fixed by the diagonal A–D"}
-    else:
+    elif abs(cd - ab) < 0.05:
+        # Same length both sides and kerbs parallel: a rectangle (C across from A, D from B)
         c, d = (0.0, ac), (ab, bd)
         err = abs(math.dist(c, d) - cd)
         check = {"measured": "C–D", "error_m": round(err, 2),
-                 "note": "no diagonal: C taken straight across from A and D from B"}
+                 "note": "no diagonal: kerbs taken as parallel, C across from A and D from B"}
+    else:
+        # Kerbs parallel: C = (cx, w), D = (cx + cd, w). A–C and B–D then fix cx and w:
+        #   cx² + w² = ac²  and  (cx + cd - ab)² + w² = bd²
+        k = cd - ab
+        cx = (bd * bd - ac * ac - k * k) / (2 * k)
+        if abs(cx) >= ac:
+            raise ValueError("these distances can't fit two parallel kerbs — check A–C and B–D, "
+                             "or measure the diagonal A–D")
+        w = math.sqrt(ac * ac - cx * cx)
+        c, d = (cx, w), (cx + cd, w)
+        check = {"measured": "C–D", "error_m": 0.0,
+                 "note": f"no diagonal: kerbs taken as parallel, road {w:.1f} m across"}
     return [a, b, c, d], check
 
 

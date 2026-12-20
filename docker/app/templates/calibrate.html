@@ -58,7 +58,7 @@
     <label>A–D (diagonal, check) <input type="number" step="0.01" min="0" id="d-ad"> m</label>
     <label>Correction <input type="number" step="0.1" min="-30" max="30" id="d-corr"> %</label>
   </div>
-  <p class="muted small">Leave the diagonal blank if you didn't measure it: C is then taken as straight across from A, and D from B. Correction stays at 0 until drive-past checks at a known speed show a consistent error (e.g. reading 5 % high → −5).</p>
+  <p class="muted small">Leave the diagonal blank if you didn't measure it: the two kerbs are then taken as parallel. C–D can be longer than A–B — the far kerb is further away, so the same width of picture covers more road. Correction stays at 0 until drive-past checks at a known speed show a consistent error (e.g. reading 5 % high → −5).</p>
   <div class="controls">
     <button type="button" id="save-speed">Save calibration</button>
     <button type="button" id="reset-speed">Remove calibration</button>

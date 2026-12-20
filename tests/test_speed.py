@@ -147,3 +147,14 @@ def test_night_zone_per_corner():
     road = [(0, 100), (100, 100), (100, 150), (0, 150)]
     zone = night_zone(road, [10, 40, 40, 10])
     assert (0, 90) in zone and (100, 60) in zone
+
+
+def test_ground_points_parallel_kerbs_use_cd():
+    # far kerb points spread wider than the near ones: C and D sit beyond A and B
+    g, check = ground_points({"ab": 3.7, "cd": 7.2, "ac": 6, "bd": 6})
+    a, b, c, d = g
+    assert math.dist(c, d) == pytest.approx(7.2) and c[1] == pytest.approx(d[1])
+    assert math.dist(a, c) == pytest.approx(6) and math.dist(b, d) == pytest.approx(6)
+    assert c[0] == pytest.approx(-1.75) and check["error_m"] == 0
+    with pytest.raises(ValueError):
+        ground_points({"ab": 3.7, "cd": 20, "ac": 6, "bd": 6})  # can't reach

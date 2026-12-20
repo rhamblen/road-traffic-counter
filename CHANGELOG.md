@@ -31,6 +31,10 @@ All notable changes to this project are documented here. The format follows
   - The night headlight band is learned from daytime car sizes: 0.7 × the median box
     height at each point along the road, once 20 vehicles have been seen (`TC_NIGHT_UP`
     until then). A new road outline restarts the learning.
+  - Without the diagonal A–D, the calibration takes the two kerbs as parallel and uses
+    C–D, so far-kerb points can be spread wider than the near ones. (At first C and D
+    were forced straight across from A and B, which ignored C–D and read far-lane cars
+    at about half speed.)
   - Live page: the last vehicle's speed in the status line; `/api/status` says whether
     speed is calibrated and whether frame times come from the stream.
 - **Phase 1 — counter and live page.**
