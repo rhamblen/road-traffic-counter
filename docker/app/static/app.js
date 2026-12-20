@@ -26,7 +26,8 @@ function initLive() {
       const c = s.counter;
       $("dot").className = "dot " + (STATES[c.state] || "warn");
       $("state").textContent = c.state + (c.detail ? " — " + c.detail : "") + (c.mode ? " · " + c.mode + " counting" : "") + (c.gpu ? " · " + c.gpu : "") + (c.fps ? " · " + c.fps + " fps" : "");
-      $("last").textContent = c.last_vehicle ? " · last vehicle " + c.last_vehicle.time + " towards " + c.last_vehicle.towards : "";
+      const lv = c.last_vehicle;
+      $("last").textContent = lv ? " · last vehicle " + lv.time + " towards " + lv.towards + (lv.mph != null ? ", " + lv.mph + " mph" : "") : "";
       const cur = s.current || {to_reading_road: 0, to_basingbourne_park: 0, total: 0};
       $("cur-right").textContent = cur.to_reading_road;
       $("cur-left").textContent = cur.to_basingbourne_park;
@@ -243,4 +244,365 @@ function initChart(card) {
 
 document.addEventListener("DOMContentLoaded", () => {
   document.querySelectorAll(".chart-card").forEach(initChart);
+});
+
+// ---------------------------------------------------------------------------
+// Speed page: stacked bars of speed bands (day by hour, week by day), a share bar of the
+// measured vehicles, and a table. Bands: blue under, green on the limit, amber over,
+// red excessive, grey not measured.
+
+const BAND_COLOUR = {
+  under: "#338ced",
+  on: "#0aac23",
+  over: "#e8a33d",
+  excessive: "#eb6263",
+  unmeasured: "#5b6270",
+};
+
+function drawStack(box, data, key) {
+  const bands = data.bands, s = data.series[key], n = data.labels.length;
+  const totals = data.labels.map((_, i) => (s[bands[0]][i] === null ? null : bands.reduce((a, b) => a + s[b][i], 0)));
+  const W = 900, H = 260, L = 40, R = 8, T = 10, B = 26;
+  const pw = W - L - R, ph = H - T - B;
+  const { step, top } = niceAxis(Math.max(0, ...totals.filter((v) => v !== null)));
+  const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, class: "bars", role: "img",
+    "aria-label": `${data.title}: stacked bar chart of speed bands, ${n} bars` });
+  for (let i = 0; i <= top / step; i++) {
+    const v = step * i, y = T + ph - (v / top) * ph;
+    svg.append(svgEl("line", { x1: L, x2: W - R, y1: y, y2: y, class: i ? "grid" : "base" }));
+    svg.append(svgEl("text", { x: L - 6, y: y + 4, class: "ytick" }, v));
+  }
+  const slot = pw / n, bw = Math.min(40, Math.max(2, slot - 4)), hits = [];
+  for (let i = 0; i < n; i++) {
+    const cx = L + slot * i + slot / 2;
+    svg.append(svgEl("text", { x: cx, y: H - 8, class: "xtick" }, data.labels[i]));
+    let base = T + ph;
+    if (totals[i]) {
+      bands.forEach((b) => {
+        const v = s[b][i];
+        if (!v) return;
+        const h = (v / top) * ph;
+        // 1 px gap between segments, in the card colour
+        svg.append(svgEl("rect", { x: cx - bw / 2, y: base - h, width: bw, height: Math.max(1, h - 1),
+          fill: BAND_COLOUR[b], rx: 1 }));
+        base -= h;
+      });
+    }
+    const hit = svgEl("rect", { x: L + slot * i, y: T, width: slot, height: ph, class: "hit", tabindex: 0,
+      "aria-label": `${data.tips[i]}: ${totals[i] === null ? "no data" : totals[i] + " vehicles"}` });
+    const say = () => {
+      const r = hit.getBoundingClientRect(), scale = r.height / ph;
+      const barTop = totals[i] ? ph - (totals[i] / top) * ph : ph;
+      let text = `${data.tips[i]} · ${totals[i] === null ? "no data" : vehicles(totals[i])}`;
+      if (totals[i]) for (const b of bands.slice().reverse()) if (s[b][i]) text += `\n${data.band_names[b]}: ${s[b][i]}`;
+      showTip(text, r.left + r.width / 2, r.top + barTop * scale);
+    };
+    hit.addEventListener("mouseenter", say);
+    hit.addEventListener("focus", say);
+    hit.addEventListener("mouseleave", hideTip);
+    hit.addEventListener("blur", hideTip);
+    hits.push(hit);
+  }
+  hits.forEach((h) => svg.append(h));
+  box.replaceChildren(svg);
+}
+
+function drawShare(box, data, key) {
+  const sum = data.summary[key], c = sum.counts;
+  const measured = sum.measured;
+  if (!measured) {
+    box.innerHTML = `<p class="muted small">No measured speeds in this period${c.unmeasured ? ` (${vehicles(c.unmeasured)} not measured)` : ""}.</p>`;
+    return;
+  }
+  const parts = ["under", "on", "over", "excessive"].map((b) => {
+    const pct = (100 * c[b]) / measured;
+    return pct > 0 ? `<span style="flex:${pct};background:${BAND_COLOUR[b]}" title="${data.band_names[b]}: ${c[b]} (${pct.toFixed(0)} %)">${pct >= 8 ? pct.toFixed(0) + " %" : ""}</span>` : "";
+  }).join("");
+  box.innerHTML = `<div class="share-bar">${parts}</div>` +
+    `<p class="small">Of ${vehicles(measured)} timed: ` +
+    ["under", "on", "over", "excessive"].map((b) => `${data.band_names[b]} <b>${c[b]}</b>`).join(" · ") +
+    ` &nbsp;|&nbsp; average <b>${sum.average} mph</b>, 85th percentile <b>${sum.p85} mph</b>` +
+    (c.unmeasured ? ` <span class="muted">· ${c.unmeasured} not measured</span>` : "") + `</p>`;
+}
+
+function initSpeedChart(card) {
+  const kind = card.dataset.kind, input = card.querySelector("input");
+  let data = null, key = "total";
+
+  function render() {
+    if (!data) return;
+    $("uncal").hidden = data.calibrated;
+    drawStack(card.querySelector(".chart"), data, key);
+    drawShare(card.querySelector(".share"), data, key);
+    card.querySelector(".chart-title").textContent = data.title;
+    const all = Object.values(data.summary[key].counts).reduce((a, b) => a + b, 0);
+    card.querySelector(".chart-total").textContent = `· ${vehicles(all)}`;
+    const s = data.series[key];
+    card.querySelector("tbody").innerHTML = data.tips.map((t, i) =>
+      `<tr><td>${t}</td>${data.bands.map((b) => `<td>${s[b][i] === null ? "–" : s[b][i]}</td>`).join("")}</tr>`).join("");
+  }
+
+  async function load(value) {
+    try {
+      data = await api("GET", `/api/speed/${kind}` + (value ? `?date=${value}` : ""));
+      input.value = data.date;
+      render();
+    } catch (e) {
+      card.querySelector(".chart").textContent = "Couldn't load the speeds: " + e.message;
+    }
+  }
+
+  card.querySelectorAll(".seg button").forEach((b) => b.addEventListener("click", () => {
+    key = b.dataset.key;
+    card.querySelectorAll(".seg button").forEach((x) => x.setAttribute("aria-checked", x === b));
+    render();
+  }));
+  card.querySelectorAll("[data-go]").forEach((b) => b.addEventListener("click", () => {
+    load(b.dataset.go === "now" ? "" : data && data[b.dataset.go]);
+  }));
+  input.addEventListener("change", () => input.value && load(input.value));
+  load("");
+}
+
+// ---------------------------------------------------------------------------
+// Calibrate page: drag the road outline onto the kerbs, and the four speed points A-D
+// onto the measured spots, on the camera's latest picture (frame coordinates 1280x720).
+
+function hull(points) {
+  const pts = points.map((p) => [p[0], p[1]]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  if (pts.length < 3) return pts;
+  const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lower = [], upper = [];
+  for (const p of pts) { while (lower.length >= 2 && cross(lower.at(-2), lower.at(-1), p) <= 0) lower.pop(); lower.push(p); }
+  for (const p of pts.slice().reverse()) { while (upper.length >= 2 && cross(upper.at(-2), upper.at(-1), p) <= 0) upper.pop(); upper.push(p); }
+  return lower.slice(0, -1).concat(upper.slice(0, -1));
+}
+
+function initCalibrate() {
+  const svg = $("calib"), handles = $("handles");
+  const DIST = ["ab", "cd", "ac", "bd", "ad"];
+  let view = null, mode = "road", zoomed = false;
+  let road = [], pts = [];  // pts: A, B, C, D
+  let ticks = [];
+
+  const scale = () => (zoomed ? svg.viewBox.baseVal.width / 1280 : 1);
+  const toSvg = (ev) => {
+    const p = new DOMPoint(ev.clientX, ev.clientY).matrixTransform(svg.getScreenCTM().inverse());
+    return [Math.round(Math.min(1279, Math.max(0, p.x))), Math.round(Math.min(719, Math.max(0, p.y)))];
+  };
+
+  function cropFor(r) {
+    // Same rule as layout.crop_for on the server (outline set on this page)
+    if (!view) return [0, 0, 0, 0];
+    const b = view.crop_env, xs = r.map((p) => p[0]), ys = r.map((p) => p[1]);
+    return [Math.max(0, Math.min(b[0], Math.min(...xs) - 60)), Math.max(0, Math.min(b[1], Math.min(...ys) - 160)),
+            Math.min(1280, Math.max(b[2], Math.max(...xs) + 60)), Math.min(720, Math.max(b[3], Math.max(...ys) + 20))];
+  }
+
+  function nightUps(r) {
+    const nb = view.night_band;
+    if (r.length === nb.ups.length) return nb.ups;
+    const avg = Math.round(nb.ups.reduce((a, b) => a + b, 0) / nb.ups.length) || nb.fallback;
+    return r.map(() => avg);
+  }
+
+  function draw() {
+    const k = scale();
+    $("road").setAttribute("points", road.map((p) => p.join(",")).join(" "));
+    $("road").style.strokeWidth = 2 * k;
+    const ups = nightUps(road);
+    const nz = hull(road.concat(road.map((p, i) => [p[0], p[1] - ups[i]])));
+    $("night").setAttribute("points", nz.map((p) => p.join(",")).join(" "));
+    $("night").style.strokeWidth = 1.5 * k;
+    const c = cropFor(road);
+    Object.entries({ x: c[0], y: c[1], width: c[2] - c[0], height: c[3] - c[1] })
+      .forEach(([a, v]) => $("crop").setAttribute(a, v));
+    $("crop").style.strokeWidth = 1 * k;
+
+    const tg = $("ticks");
+    tg.replaceChildren();
+    if (mode === "speed") {
+      for (const t of ticks) {
+        tg.append(svgEl("line", { x1: t.from[0], y1: t.from[1], x2: t.to[0], y2: t.to[1], class: "tick",
+          style: `stroke-width:${(t.m % 5 === 0 ? 2 : 1) * k}` }));
+      }
+      if (pts.length === 4) {
+        const [A, B, C, D] = pts;
+        tg.append(svgEl("polygon", { points: [A, B, D, C].map((p) => p.join(",")).join(" "), class: "quad",
+          style: `stroke-width:${1.5 * k}` }));
+      }
+    }
+
+    handles.replaceChildren();
+    const list = mode === "road" ? road : pts;
+    list.forEach((p, i) => {
+      const g = svgEl("g", { class: "handle " + mode, "data-i": i, tabindex: 0 });
+      g.append(svgEl("circle", { cx: p[0], cy: p[1], r: 7 * k, "stroke-width": 2 * k }));
+      if (mode === "speed") {
+        g.append(svgEl("text", { x: p[0] + 9 * k, y: p[1] - 9 * k, style: `font-size:${16 * k}px` }, "ABCD"[i]));
+      }
+      handles.append(g);
+    });
+  }
+
+  // Dragging
+  let drag = null;
+  handles.addEventListener("pointerdown", (ev) => {
+    const g = ev.target.closest(".handle");
+    if (!g) return;
+    drag = Number(g.dataset.i);
+    svg.setPointerCapture(ev.pointerId);
+    ev.preventDefault();
+  });
+  svg.addEventListener("pointermove", (ev) => {
+    if (drag === null) return;
+    (mode === "road" ? road : pts)[drag] = toSvg(ev);
+    draw();
+  });
+  const endDrag = () => {
+    if (drag === null) return;
+    drag = null;
+    if (mode === "speed") preview();
+    else $("road-msg").textContent = "Not saved yet.";
+  };
+  svg.addEventListener("pointerup", endDrag);
+  svg.addEventListener("pointercancel", endDrag);
+
+  // Road: double-click a corner to remove it, an edge (or near one) to add one
+  svg.addEventListener("dblclick", (ev) => {
+    if (mode !== "road") return;
+    const g = ev.target.closest(".handle");
+    if (g) {
+      if (road.length > 3) road.splice(Number(g.dataset.i), 1);
+    } else {
+      const p = toSvg(ev);
+      let best = 0, bestD = Infinity;
+      road.forEach((a, i) => {
+        const b = road[(i + 1) % road.length];
+        const dx = b[0] - a[0], dy = b[1] - a[1], len = dx * dx + dy * dy || 1;
+        const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len));
+        const d = Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy);
+        if (d < bestD) { bestD = d; best = i; }
+      });
+      if (road.length < 12) road.splice(best + 1, 0, p);
+    }
+    $("road-msg").textContent = "Not saved yet.";
+    draw();
+  });
+
+  function speedBody() {
+    const body = { points: pts };
+    for (const d of DIST) body[d] = $("d-" + d).value === "" ? null : Number($("d-" + d).value);
+    body.correction_pct = Number($("d-corr").value || 0);
+    return body;
+  }
+
+  let previewing = 0;
+  async function preview() {
+    const body = speedBody(), mine = ++previewing;
+    if (["ab", "cd", "ac", "bd"].some((d) => !body[d])) {
+      ticks = []; draw();
+      $("speed-msg").textContent = "Enter A–B, C–D, A–C and B–D to see the metre lines.";
+      return;
+    }
+    try {
+      const r = await api("POST", "/api/calibration/preview", body);
+      if (mine !== previewing) return;
+      ticks = r.ticks;
+      $("speed-msg").textContent = "Not saved yet. " + checkText(r.check);
+    } catch (e) {
+      ticks = [];
+      $("speed-msg").textContent = e.message;
+    }
+    draw();
+  }
+
+  function checkText(c) {
+    if (!c) return "";
+    return c.error_m ? `${c.measured} comes out ${c.error_m} m off what you measured (${c.note}).` : `(${c.note})`;
+  }
+
+  function defaultPoints(r) {
+    // Corners of a 4-corner outline (far-left, far-right, near-right, near-left), pulled in a little
+    if (r.length === 4) {
+      const [fl, fr, nr, nl] = r, inset = (a, b) => [Math.round(a[0] + (b[0] - a[0]) * 0.15), Math.round(a[1] + (b[1] - a[1]) * 0.15)];
+      return [inset(nl, nr), inset(nr, nl), inset(fl, fr), inset(fr, fl)];
+    }
+    return [[200, 200], [350, 160], [200, 150], [350, 110]];
+  }
+
+  function show(v) {
+    view = v;
+    road = v.road.map((p) => [p[0], p[1]]);
+    const sp = v.speed;
+    pts = sp && sp.points ? sp.points.map((p) => [p[0], p[1]]) : defaultPoints(road);
+    for (const d of DIST) $("d-" + d).value = sp && sp[d] ? sp[d] : "";
+    $("d-corr").value = sp && sp.correction_pct ? sp.correction_pct : 0;
+    ticks = v.ticks;
+    $("road-source").textContent = v.road_source === "page"
+      ? "Using the outline saved here." : "Using the outline from .env (TC_ROAD). Saving here replaces it.";
+    const nb = v.night_band;
+    $("night-band").textContent = nb.learned
+      ? `Night band: learned from ${nb.cars} daytime vehicles — ${Math.min(...nb.ups)}–${Math.max(...nb.ups)} px above the road (taller where cars look bigger).`
+      : `Night band: ${nb.fallback} px above the road (TC_NIGHT_UP) until it has learned from 20 daytime vehicles (${nb.cars} so far). Saving a new outline starts the learning again.`;
+    $("speed-state").textContent = v.calibrated
+      ? "Calibrated: speeds are being measured. " + checkText(v.check)
+      : v.speed_error ? "The saved calibration can't be used: " + v.speed_error
+      : "Not calibrated: vehicles are counted but not timed.";
+    $("road-msg").textContent = ""; $("speed-msg").textContent = "";
+    draw();
+  }
+
+  async function act(method, url, body, msg) {
+    try {
+      show(await api(method, url, body));
+      $(msg).textContent = "Saved.";
+    } catch (e) {
+      $(msg).textContent = e.message;
+    }
+  }
+
+  document.querySelectorAll("[data-mode]").forEach((b) => b.addEventListener("click", () => {
+    mode = b.dataset.mode;
+    document.querySelectorAll("[data-mode]").forEach((x) => x.setAttribute("aria-checked", x === b));
+    $("help-road").hidden = mode !== "road";
+    $("help-speed").hidden = mode !== "speed";
+    draw();
+  }));
+  $("zoom").addEventListener("click", () => {
+    zoomed = !zoomed;
+    if (zoomed) {
+      // The detection area plus a margin, widened to the picture's 16:9 shape
+      const c = cropFor(road);
+      let w = c[2] - c[0] + 80, h = c[3] - c[1] + 80;
+      if (w / h > 16 / 9) h = (w * 9) / 16; else w = (h * 16) / 9;
+      const cx = (c[0] + c[2]) / 2, cy = (c[1] + c[3]) / 2;
+      const x = Math.max(0, Math.min(1280 - w, cx - w / 2)), y = Math.max(0, Math.min(720 - h, cy - h / 2));
+      svg.setAttribute("viewBox", `${x} ${y} ${w} ${h}`);
+    } else {
+      svg.setAttribute("viewBox", "0 0 1280 720");
+    }
+    $("zoom").textContent = zoomed ? "Whole picture" : "Zoom to road";
+    draw();
+  });
+  $("refresh").addEventListener("click", () => $("frame").setAttribute("href", "/frame.jpg?t=" + Date.now()));
+  $("frame").addEventListener("error", () => { $("noframe").hidden = false; $("frame").style.visibility = "hidden"; });
+  $("frame").addEventListener("load", () => { $("noframe").hidden = true; $("frame").style.visibility = ""; });
+  for (const d of DIST.concat(["corr"])) $("d-" + d).addEventListener("change", preview);
+
+  $("save-road").addEventListener("click", () => act("PUT", "/api/calibration/road", { road }, "road-msg"));
+  $("reset-road").addEventListener("click", () => act("DELETE", "/api/calibration/road", null, "road-msg"));
+  $("save-speed").addEventListener("click", () => act("PUT", "/api/calibration/speed", speedBody(), "speed-msg"));
+  $("reset-speed").addEventListener("click", () => {
+    if (confirm("Remove the speed calibration? Vehicles will be counted but not timed until it is set again.")) {
+      act("DELETE", "/api/calibration/speed", null, "speed-msg");
+    }
+  });
+
+  api("GET", "/api/calibration").then(show).catch((e) => { $("speed-state").textContent = "Couldn't load: " + e.message; });
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  document.querySelectorAll(".speed-card").forEach(initSpeedChart);
+  if ($("calib")) initCalibrate();
 });

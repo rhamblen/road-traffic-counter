@@ -8,6 +8,31 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **Phase 4 — daytime speed bands** (ADR 0006, 0007).
+  - Each counted vehicle gets a record (`vehicles` table): time, direction, day/night,
+    speed, why there's no speed (`night`, `uncalibrated`, `short`, `noisy`) and the gap
+    since the previous vehicle the same way. No pictures or plates.
+  - Speed (`app/speed.py`): the wheels' positions mapped to metres on the road by a
+    perspective correction from four measured points, and a straight line fitted against
+    the stream's own frame times (frames arrive in bursts, so read times are no good).
+    Boxes touching the side of the area are skipped. A ± % correction is applied for
+    drive-past results.
+  - By day YOLO now runs on every frame (30 fps, was 15): a car is in view for only about
+    a second. Night stays at 15 fps.
+  - **Speed** page: daily (by hour) and weekly (by day) stacked charts of the bands Under
+    28 · On the limit 28–33 · Over 33–40 · Excessive over 40 · Not measured, both ways or
+    either direction, with each band's share, the average and 85th-percentile speed, and
+    a table view. Per-vehicle CSV download (`/download/vehicles.csv`).
+  - **Calibrate** page: the camera's latest picture with the road outline's corners to
+    drag onto the kerbs (double-click to add or remove a corner), and points A–D to drag
+    onto the measured spots, with metre lines across the road to check the perspective
+    before saving. Saved in the database and applied at once without a restart;
+    `TC_ROAD` / `TC_CROP` are the defaults until an outline is saved there.
+  - The night headlight band is learned from daytime car sizes: 0.7 × the median box
+    height at each point along the road, once 20 vehicles have been seen (`TC_NIGHT_UP`
+    until then). A new road outline restarts the learning.
+  - Live page: the last vehicle's speed in the status line; `/api/status` says whether
+    speed is calibrated and whether frame times come from the stream.
 - **Phase 1 — counter and live page.**
   - Reads the Drive camera's UniFi Protect stream (the `rtsps://…:7441` URL as copied from
     Protect is switched to plain RTSP on 7447, which OpenCV can read).

@@ -7,5 +7,7 @@
 | [0003](0003-br0-static-ip.md) | br0 with a static IP and fixed MAC | Accepted |
 | [0004](0004-hourly-table-only.md) | Store the hourly table only | Accepted |
 | [0005](0005-night-headlights.md) | At night, follow headlights instead of YOLO | Accepted |
+| [0006](0006-per-vehicle-speed-records.md) | Keep one record per vehicle, with its speed | Accepted (narrows 0004) |
+| [0007](0007-calibration-on-the-web-page.md) | Calibrate from the web page, not .env | Accepted |
 
 Format: Status, Date, Context, Decision, Consequences.

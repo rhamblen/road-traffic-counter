@@ -11,8 +11,11 @@ by 20 or more. The mode changes only after MODE_HOLD seconds, so one odd frame c
 Each frame (night only):
   * bright pixels (> BRIGHT) that are also new (not in the background model, which
     learns the street lights and house lights) inside the night zone;
-  * the night zone is the road polygon plus a band NIGHT_UP px above it: headlights sit
-    higher than wheels, just above the road's top edge;
+  * the night zone is the road polygon plus a band above it: headlights sit higher than
+    wheels, just above the road's top edge. How high is learned by day (HeadlightBand):
+    HEADLIGHT_SHARE of the typical car's box height at each point along the road, so the
+    band is taller where cars look bigger (nearer the camera). Until enough cars have been
+    seen, a fixed NIGHT_UP px (TC_NIGHT_UP) is used;
   * spots closer than MERGE_X px across are one light (a headlight and its reflection,
     or a pair of headlights).
 
@@ -26,6 +29,7 @@ OpenCV; the picture functions import OpenCV and numpy only when called.
 
 from __future__ import annotations
 
+from collections import deque
 from dataclasses import dataclass, field
 
 from .tracking import MIN_TRAVEL
@@ -43,11 +47,69 @@ MONO_SPREAD = 3.0     # colour-channel spread below this is a black-and-white pi
 MODE_HOLD = 10.0      # s a new mode must persist before switching
 BG_HISTORY = 450      # frames (30 s) the background model remembers
 BG_WARMUP = 30        # frames after switching to night before lights are looked for
+HEADLIGHT_SHARE = 0.7 # night band height as a share of a car's box height (lights ~0.6-0.7 m
+                      # up a ~1.5 m car, plus room for the far lane)
+BAND_BIN = 20         # px across: car heights are kept per strip this wide
+BAND_KEEP = 50        # heights kept per strip (the latest)
+BAND_MIN_CARS = 20    # cars seen by day before the learned band replaces NIGHT_UP
+BAND_MIN_PER_BIN = 5  # heights a strip needs before it is used
+BAND_LIMITS = (15, 150)  # px: the learned band is kept within these
 
 
-def night_zone(road: list[tuple[int, int]], up: int = NIGHT_UP) -> list[tuple[int, int]]:
-    """The road polygon plus the band `up` px above it (convex hull of both)."""
-    pts = sorted(set(road) | {(x, y - up) for x, y in road})
+class HeadlightBand:
+    """Learns, from daytime cars, how far above the road headlights reach at night.
+
+    Each counted car adds its box heights by position across the picture. The band at a
+    point is HEADLIGHT_SHARE of the median car height in the nearest strip with enough
+    samples. Saved and restored as a dict, so it survives restarts.
+    """
+
+    def __init__(self, data: dict | None = None):
+        self.bins: dict[int, deque] = {}
+        self.cars = 0
+        if data:
+            self.cars = int(data.get("cars", 0))
+            for k, v in data.get("bins", {}).items():
+                self.bins[int(k)] = deque(v, maxlen=BAND_KEEP)
+
+    def to_dict(self) -> dict:
+        return {"cars": self.cars, "bins": {str(k): list(v) for k, v in self.bins.items()}}
+
+    def add(self, heights: list[tuple[float, float]]) -> None:
+        """One car's (wheels x, box height) samples."""
+        if not heights:
+            return
+        self.cars += 1
+        per_bin: dict[int, list[float]] = {}
+        for x, h in heights:
+            per_bin.setdefault(int(x // BAND_BIN), []).append(h)
+        for b, hs in per_bin.items():  # one value per car per strip, so slow cars don't dominate
+            hs.sort()
+            self.bins.setdefault(b, deque(maxlen=BAND_KEEP)).append(round(hs[len(hs) // 2], 1))
+
+    @property
+    def ready(self) -> bool:
+        return self.cars >= BAND_MIN_CARS and any(len(v) >= BAND_MIN_PER_BIN for v in self.bins.values())
+
+    def up_at(self, x: float) -> int | None:
+        usable = [b for b, v in self.bins.items() if len(v) >= BAND_MIN_PER_BIN]
+        if not self.ready or not usable:
+            return None
+        b = min(usable, key=lambda k: abs((k + 0.5) * BAND_BIN - x))
+        hs = sorted(self.bins[b])
+        up = round(HEADLIGHT_SHARE * hs[len(hs) // 2])
+        return max(BAND_LIMITS[0], min(BAND_LIMITS[1], up))
+
+    def ups(self, road: list[tuple[int, int]], fallback: int) -> list[int]:
+        """The band height at each road corner (fallback until learned)."""
+        return [self.up_at(x) or fallback for x, _ in road]
+
+
+def night_zone(road: list[tuple[int, int]], up: int | list[int] = NIGHT_UP) -> list[tuple[int, int]]:
+    """The road polygon plus the band above it (convex hull of both). `up` is px, either one
+    value or one per road corner."""
+    ups = up if isinstance(up, list) else [up] * len(road)
+    pts = sorted(set(road) | {(x, y - u) for (x, y), u in zip(road, ups)})
     if len(pts) < 3:
         return pts
 
@@ -197,12 +259,15 @@ def is_infrared(img) -> bool:
 class LightFinder:
     """Finds the lights in the crop: bright, new (not background), inside the night zone."""
 
-    def __init__(self, crop: tuple[int, int, int, int], road: list[tuple[int, int]], up: int = NIGHT_UP):
+    def __init__(self, crop: tuple[int, int, int, int], road: list[tuple[int, int]], up: int | list[int] = NIGHT_UP):
         import cv2
         import numpy as np
 
         self.x0, self.y0, x1, y1 = crop
-        self.zone = night_zone(road, up)
+        # The zone is clipped to the crop: the picture outside it isn't looked at
+        x1c, y1c = x1, y1
+        self.zone = [(min(max(x, self.x0), x1c - 1), min(max(y, self.y0), y1c - 1))
+                     for x, y in night_zone(road, up)]
         self.mask = np.zeros((y1 - self.y0, x1 - self.x0), np.uint8)
         cv2.fillPoly(self.mask, [np.array(self.zone, np.int32) - (self.x0, self.y0)], 255)
         self.reset()

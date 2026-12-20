@@ -1,0 +1,93 @@
+import importlib
+import math
+from datetime import datetime
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app import layout
+from app.config import DEFAULT_CROP, DEFAULT_ROAD
+
+PTS = [[120, 200], [390, 140], [130, 160], [385, 84]]
+SPEED = {"points": PTS, "ab": 14, "cd": 14, "ac": 6, "bd": 6, "ad": None, "correction_pct": 0}
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    monkeypatch.setenv("TC_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("TC_AUTOSTART", "0")
+    from app import main
+    importlib.reload(main)
+    with TestClient(main.app) as c:
+        yield c
+
+
+def test_check_road():
+    assert layout.check_road([[1, 2], [300, 2], [300, 100]]) == [(1, 2), (300, 2), (300, 100)]
+    for bad in ([[1, 2], [3, 4]], [[0, 0], [2000, 0], [10, 10]], [[0, 0], [5, 0], [0, 5]], "x"):
+        with pytest.raises(ValueError):
+            layout.check_road(bad)
+
+
+def test_crop_grows_to_take_in_the_road():
+    assert layout.crop_for(DEFAULT_ROAD, DEFAULT_CROP) == DEFAULT_CROP  # already inside
+    assert layout.crop_for([(600, 300), (900, 250), (900, 320)], DEFAULT_CROP) == (40, 0, 960, 340)
+
+
+def test_page_starts_uncalibrated_with_env_road(client):
+    v = client.get("/api/calibration").json()
+    assert v["road_source"] == ".env" and v["road"] == [list(p) for p in DEFAULT_ROAD]
+    assert v["calibrated"] is False and v["ticks"] == []
+    assert v["night_band"]["learned"] is False and v["night_band"]["ups"] == [50] * 4
+    assert client.get("/api/status").json()["counter"]["speed"] == "not calibrated"
+    assert "Calibrate" in client.get("/calibrate").text
+
+
+def test_save_and_reset_road(client):
+    road = [[90, 160], [400, 70], [405, 150], [95, 215]]
+    v = client.put("/api/calibration/road", json={"road": road}).json()
+    assert v["road_source"] == "page" and v["road"] == road
+    assert client.app.state.counter.layout.road == [tuple(p) for p in road]
+    assert client.put("/api/calibration/road", json={"road": [[1, 1]]}).status_code == 400
+    v = client.delete("/api/calibration/road").json()
+    assert v["road_source"] == ".env"
+
+
+def test_save_preview_and_remove_speed(client):
+    p = client.post("/api/calibration/preview", json=SPEED).json()
+    assert p["ticks"][0]["m"] == 0
+    assert client.get("/api/calibration").json()["calibrated"] is False  # preview doesn't save
+    v = client.put("/api/calibration/speed", json=SPEED).json()
+    assert v["calibrated"] and v["speed"]["ab"] == 14 and v["check"]["error_m"] == 0
+    assert client.app.state.counter.layout.calibration is not None
+    bad = {**SPEED, "ad": 99}
+    assert client.put("/api/calibration/speed", json=bad).status_code == 400
+    assert client.put("/api/calibration/speed", json={"points": PTS}).status_code == 400
+    assert client.delete("/api/calibration/speed").json()["calibrated"] is False
+
+
+def test_speed_stats_and_download(client):
+    from app.store import LEFT, RIGHT, period_of
+    store = client.app.state.store
+    now = datetime.now().replace(minute=5)
+    for mph, d in [(25, RIGHT), (30, RIGHT), (36, LEFT), (45, LEFT), (None, LEFT)]:
+        store.add(period_of(now), d)
+        store.add_vehicle(now.timestamp(), d, "day", mph, "ok" if mph else "short", None)
+    day = now.strftime("%Y-%m-%d")
+    s = client.get(f"/api/speed/day?date={day}").json()
+    h = now.hour
+    assert s["series"]["total"]["under"][h] == 1 and s["series"]["total"]["unmeasured"][h] == 1
+    assert s["series"]["to_basingbourne_park"]["excessive"][h] == 1
+    assert s["series"]["total"]["on"][(h + 1) % 24] is None  # hour not recorded: a gap
+    tot = s["summary"]["total"]
+    assert tot["counts"] == {"under": 1, "on": 1, "over": 1, "excessive": 1, "unmeasured": 1}
+    assert tot["average"] == 34.0 and tot["p85"] == 45
+    w = client.get(f"/api/speed/week?date={day}").json()
+    assert len(w["labels"]) == 7 and w["summary"]["total"]["measured"] == 4
+    assert "Speed" in client.get("/speed").text
+    r = client.get(f"/download/vehicles.csv?start={day}&end={day}")
+    assert r.status_code == 200 and len(r.text.strip().splitlines()) == 6
+
+
+def test_no_frame_yet(client):
+    assert client.get("/frame.jpg").status_code == 404

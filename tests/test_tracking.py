@@ -63,7 +63,7 @@ def test_two_cars_at_once():
     for i, now in enumerate(x / 15 for x in range(10)):
         got += t.update(now, [(1, *car_at(110 + 15 * i)), (2, *car_at(260 - 15 * i))])
     got += t.update(10, [])
-    assert sorted(d for _, d in got) == [-1, 1]
+    assert sorted(p.sign for p in got) == [-1, 1]
 
 
 # --- parked vehicles (standing still for STATIC_SECONDS) ---------------------------
@@ -130,3 +130,19 @@ def test_parked_spot_forgotten_after_car_leaves():
         t += 1 / 15
     got += tr.update(t + 5, [])
     assert len(got) == 1
+
+
+def test_passed_carries_speed_samples_and_heights():
+    got = run(Tracker(CROP, ROAD), [car_at(x) for x in range(110, 260, 15)])
+    p = got[0]
+    assert p.first == got[0][0] and p.last > p.first
+    # every box here is clear of the area's sides, so every frame is a sample
+    assert len(p.samples) == 10 and p.samples[0][1:] == (170.0, 180)
+    assert p.heights[0] == (170.0, 60)
+
+
+def test_boxes_at_the_side_are_not_speed_samples():
+    # starts cut off at the left side of the area (x1 at the crop edge)
+    frames = [(CROP[0], 120, CROP[0] + 60 + i * 15, 180) for i in range(4)] + [car_at(x) for x in range(160, 260, 15)]
+    p = run(Tracker(CROP, ROAD), frames)[0]
+    assert len(p.samples) == len(frames) - 4

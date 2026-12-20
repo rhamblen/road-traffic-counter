@@ -1,6 +1,6 @@
 # 0004 — Store the hourly table only
 
-- **Status:** Accepted
+- **Status:** Accepted; narrowed by [0006](0006-per-vehicle-speed-records.md) (one record per vehicle, still no pictures or plates)
 - **Date:** 2026-12-18
 
 ## Context

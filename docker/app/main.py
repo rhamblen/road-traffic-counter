@@ -1,4 +1,4 @@
-"""Web app entry point: live page, hourly table, CSV download, health."""
+"""Web app entry point: live page, stats, speed, calibration, CSV downloads, health."""
 
 from __future__ import annotations
 
@@ -14,8 +14,9 @@ from fastapi.responses import HTMLResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import __version__, config, health as health_check, stats
+from . import __version__, config, health as health_check, layout, speedstats, stats
 from .counter import Counter
+from .speed import BAND_NAMES, Calibration
 from .store import Store, day_key, period_of
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -25,7 +26,7 @@ class _Quiet(logging.Filter):
     # The health check and the live page's polling run constantly: keep them out of the log
     def filter(self, record: logging.LogRecord) -> bool:
         msg = record.getMessage()
-        return not any(p in msg for p in ("/health", "/api/status", "/live.jpg"))
+        return not any(p in msg for p in ("/health", "/api/status", "/live.jpg", "/frame.jpg"))
 
 
 logging.getLogger("uvicorn.access").addFilter(_Quiet())
@@ -84,6 +85,16 @@ async def stats_page(request: Request):
     return templates.TemplateResponse(request, "stats.html", {"active": "stats"})
 
 
+@app.get("/speed", response_class=HTMLResponse)
+async def speed_page(request: Request):
+    return templates.TemplateResponse(request, "speed.html", {"active": "speed", "band_names": BAND_NAMES})
+
+
+@app.get("/calibrate", response_class=HTMLResponse)
+async def calibrate_page(request: Request):
+    return templates.TemplateResponse(request, "calibrate.html", {"active": "calibrate"})
+
+
 def _parse(fn, value: str | None, fmt: str):
     try:
         return fn(value)
@@ -104,6 +115,126 @@ async def api_stats_week(request: Request, date: str | None = None) -> dict:
 @app.get("/api/stats/month")
 async def api_stats_month(request: Request, month: str | None = None) -> dict:
     return stats.month(request.app.state.store, _parse(stats.parse_month, month, "YYYY-MM"))
+
+
+def _calibrated(request: Request) -> bool:
+    return request.app.state.counter.layout.calibration is not None
+
+
+@app.get("/api/speed/day")
+async def api_speed_day(request: Request, date: str | None = None) -> dict:
+    return speedstats.day(request.app.state.store, _parse(stats.parse_day, date, "YYYY-MM-DD"),
+                          _calibrated(request))
+
+
+@app.get("/api/speed/week")
+async def api_speed_week(request: Request, date: str | None = None) -> dict:
+    return speedstats.week(request.app.state.store, _parse(stats.parse_day, date, "YYYY-MM-DD"),
+                           _calibrated(request))
+
+
+def _calibration_view(request: Request) -> dict:
+    lay = request.app.state.counter.layout
+    cal = lay.calibration
+    return {
+        "road": lay.road,
+        "road_source": lay.road_source,
+        "road_default": settings.road,
+        "crop": lay.crop,
+        "crop_env": settings.crop,
+        "speed": lay.calibration_raw,
+        "speed_error": lay.calibration_error,
+        "calibrated": cal is not None,
+        "check": cal.check if cal else None,
+        "ticks": cal.ticks() if cal else [],
+        "night_band": {
+            "learned": lay.band.ready,
+            "cars": lay.band.cars,
+            "ups": lay.night_ups,
+            "fallback": settings.night_up,
+        },
+    }
+
+
+def _changed(request: Request) -> dict:
+    request.app.state.counter.reload()
+    return _calibration_view(request)
+
+
+@app.get("/api/calibration")
+async def api_calibration(request: Request) -> dict:
+    return _calibration_view(request)
+
+
+@app.put("/api/calibration/road")
+async def api_set_road(request: Request) -> dict:
+    body = await request.json()
+    try:
+        road = layout.check_road(body.get("road") if isinstance(body, dict) else None)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from None
+    store: Store = request.app.state.store
+    if [list(p) for p in road] != store.get_setting(layout.ROAD_KEY):
+        store.set_setting(layout.ROAD_KEY, [list(p) for p in road])
+        # A new outline usually means the camera moved: car sizes must be learned again
+        store.set_setting(layout.BAND_KEY, None)
+    return _changed(request)
+
+
+@app.delete("/api/calibration/road")
+async def api_reset_road(request: Request) -> dict:
+    store: Store = request.app.state.store
+    store.set_setting(layout.ROAD_KEY, None)
+    store.set_setting(layout.BAND_KEY, None)
+    return _changed(request)
+
+
+async def _speed_body(request: Request) -> tuple[dict, Calibration]:
+    body = await request.json()
+    if not isinstance(body, dict):
+        raise HTTPException(400, "expected the points and distances")
+    keep = {k: body.get(k) for k in ("points", "ab", "cd", "ac", "bd", "ad", "correction_pct")}
+    try:
+        return keep, Calibration.from_dict(keep)
+    except (ValueError, KeyError, TypeError) as e:
+        raise HTTPException(400, str(e) or "incomplete calibration") from None
+
+
+@app.post("/api/calibration/preview")
+async def api_preview_speed(request: Request) -> dict:
+    """Metre lines and the check for points not yet saved, to judge them by eye."""
+    _, cal = await _speed_body(request)
+    return {"ticks": cal.ticks(), "check": cal.check}
+
+
+@app.put("/api/calibration/speed")
+async def api_set_speed(request: Request) -> dict:
+    keep, _ = await _speed_body(request)
+    request.app.state.store.set_setting(layout.SPEED_KEY, keep)
+    return _changed(request)
+
+
+@app.delete("/api/calibration/speed")
+async def api_reset_speed(request: Request) -> dict:
+    request.app.state.store.set_setting(layout.SPEED_KEY, None)
+    return _changed(request)
+
+
+@app.get("/frame.jpg")
+async def frame_jpg(request: Request):
+    jpg = await asyncio.to_thread(request.app.state.counter.frame_jpeg)
+    if jpg is None:
+        raise HTTPException(404, "no picture yet")
+    return Response(jpg, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+
+@app.get("/download/vehicles.csv")
+async def download_vehicles(request: Request, start: str | None = None, end: str | None = None):
+    first, last = _day(start, "start"), _day(end, "end")
+    body = request.app.state.store.vehicles_csv(first, last)
+    name = "traffic-vehicles" + (f"_{first or 'start'}-{last or 'now'}" if (first or last) else "") + ".csv"
+    return Response(body, media_type="text/csv",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
 @app.get("/api/status")

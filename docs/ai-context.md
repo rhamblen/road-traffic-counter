@@ -30,10 +30,10 @@ rhamblen. Public repo.
 
 | Thing | Where |
 |---|---|
-| App code | `docker/app/` (FastAPI). Entry `app.main:app`, port 8080. `counter.py` thread (OpenCV → YOLO `model.track`, ByteTrack, classes 2/5/7, conf 0.30, every 2nd frame) → `tracking.py` rules (on road, ≥3 frames, ≥60 px, never still for 10 s — parked spots remembered 2 min) → `store.py` SQLite; `health.py`. Night (picture black and white for 10 s): `night.py` instead of YOLO — bright new lights (MOG2 background) in the road polygon + 50 px band above (`TC_NIGHT_UP`), followed by x, ≥ 60 px in ≥ 4 frames, overlapping same-direction lights = one vehicle (ADR 0005) |
-| Pages | `/` Live, `/stats` Stats (three SVG bar charts drawn in `static/app.js`). Plain JS (no framework, no chart library, no build) |
-| API | `GET /api/status`, `GET /api/hours?start=&end=`, `GET /download.csv?start=&end=` (YYYY-MM-DD), `GET /api/stats/day?date=`, `/api/stats/week?date=` (week from Monday, 6-hour blocks), `/api/stats/month?month=YYYY-MM` (`app/stats.py`; unrecorded buckets are `null`; month has `offday` = weekend or England bank holiday from the `holidays` package), `GET /live.mjpg`, `GET /live.jpg`, `GET /health` |
-| Data | `/data/counts.db`, table `hours` (`period` PK, `to_reading_road`, `to_basingbourne_park`, `total`) |
+| App code | `docker/app/` (FastAPI). Entry `app.main:app`, port 8080. `counter.py` thread (OpenCV → YOLO `model.track`, ByteTrack, classes 2/5/7, conf 0.30, every frame by day, every 2nd at night; frame times from `CAP_PROP_POS_MSEC` via `speed.FrameClock`) → `tracking.py` rules (on road, ≥3 frames, ≥60 px, never still for 10 s — parked spots remembered 2 min) → `store.py` SQLite; `health.py`. Night (picture black and white for 10 s): `night.py` instead of YOLO — bright new lights (MOG2 background) in the road polygon + a band above it, learned per point from daytime car heights (`night.HeadlightBand`, 0.7 × median box height after 20 cars; `TC_NIGHT_UP` 50 px until then), followed by x, ≥ 60 px in ≥ 4 frames, overlapping same-direction lights = one vehicle (ADR 0005) |
+| Pages | `/` Live, `/stats` Stats (three SVG bar charts drawn in `static/app.js`), `/speed` Speed (stacked band charts, `app/speedstats.py`), `/calibrate` Calibrate (SVG over `/frame.jpg`, draggable road outline and speed points A–D). Plain JS (no framework, no chart library, no build) |
+| API | `GET /api/status`, `GET /api/hours?start=&end=`, `GET /download.csv?start=&end=` (YYYY-MM-DD), `GET /api/stats/day?date=`, `/api/stats/week?date=` (week from Monday, 6-hour blocks), `/api/stats/month?month=YYYY-MM` (`app/stats.py`; unrecorded buckets are `null`; month has `offday` = weekend or England bank holiday from the `holidays` package), `GET /live.mjpg`, `GET /live.jpg`, `GET /health`, `GET /api/speed/{day,week}?date=`, `GET /download/vehicles.csv?start=&end=`, `GET /frame.jpg` (whole latest picture, memory only), `GET /api/calibration`, `PUT`/`DELETE /api/calibration/road`, `PUT`/`DELETE /api/calibration/speed`, `POST /api/calibration/preview` |
+| Data | `/data/counts.db`: `hours` (`period` PK, `to_reading_road`, `to_basingbourne_park`, `total`); `vehicles` (`ts`, `period`, `direction`, `mode`, `speed_mph`, `quality`, `gap_s` — ADR 0006); `settings` (key → JSON: `road`, `speed_calibration`, `night_band` — ADR 0007) |
 | Version | `docker/app/__init__.py` `__version__` (footer); `tests/test_version.py` checks CHANGELOG |
 | Settings | env vars, read in `docker/app/config.py`: `RTSP_URL`, `TC_DATA_DIR` (/data), `YOLO_MODEL`, `TC_CROP`, `TC_ROAD`, `TC_NIGHT_UP` (50), `TC_RIGHT_NAME`, `TC_LEFT_NAME`, `TC_AUTOSTART`, `APP_BUILD` |
 | Image | `ghcr.io/rhamblen/road-traffic-counter` (`:latest`, `:sha-xxxxxxx`, `:X.Y.Z`); model baked in at `/srv/models/yolo11m.pt` |
@@ -59,8 +59,11 @@ rhamblen. Public repo.
 | 1 Counter, live page, download | ◐ | — |
 | 2 Stats page | ◐ | — |
 | 3 Extras | ☐ | — |
+| 4 Daytime speed bands | ◐ | — |
 
 ## Gotchas
+
+- Speed: `app/speed.py` (homography from A, B near side / C, D far kerb + measured distances; least-squares slope of along-road metres vs stream time over clear frames; `short`/`noisy` give no speed). Bands < 28 · 28–33.0 · > 33–40.0 · > 40. `app/layout.py` merges page settings over `.env`; `Counter.reload()` rebuilds the tracker live. Saving a new road outline clears the learned night band.
 
 - `mac_address` must be on the br0 endpoint next to `ipv4_address`; the service-level key
   is dropped by Docker Engine ≥ 25 when an IP is pinned.

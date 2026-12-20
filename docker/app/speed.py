@@ -1,0 +1,262 @@
+"""Speed of a passing vehicle, from the positions of its wheels over time.
+
+Pure Python (no numpy or OpenCV), so it can be tested on its own.
+
+Calibration: four points on the road surface, picked on a frame from the camera and
+measured on site with a tape:
+
+    far kerb    C ─────────── D
+                │             │
+    near side   A ─────────── B
+
+The distances A–B, C–D, A–C and B–D place the four corners on the ground in metres;
+the diagonal A–D, if given, fixes the shape exactly (otherwise C is taken as straight
+across from A and D from B, and C–D becomes a check). A perspective correction
+(homography) from the four picture points to the four ground points then turns any
+point on the road surface in the picture into metres. "Along the road" is the A→B
+direction.
+
+A vehicle's speed is the slope of a straight line fitted through its along-road
+positions against the stream's own frame times. Its position is its wheels (box
+bottom-centre), which is on the road surface; samples where the box touches the side of
+the detection area are skipped, because a car half in view has a shifted centre.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+MS_TO_MPH = 2.2369363
+
+# Bands for a 30 mph road. The 28-33 "on the limit" band allows for measurement error.
+UNDER_BELOW = 28.0      # < 28 is under
+ON_UP_TO = 33.0         # 28 .. 33.0 is on the limit
+OVER_UP_TO = 40.0       # > 33 .. 40.0 is over; > 40 is excessive
+BANDS = ["under", "on", "over", "excessive"]
+BAND_NAMES = {
+    "under": "Under 28",
+    "on": "On the limit (28–33)",
+    "over": "Over (33–40)",
+    "excessive": "Excessive (over 40)",
+    "unmeasured": "Not measured",
+}
+
+# A speed is only given when the track is long and steady enough to trust
+MIN_SAMPLES = 5         # clear frames
+MIN_SECONDS = 0.3       # s between the first and last clear frame
+MIN_METRES = 3.0        # m travelled along the road between them
+MAX_RMS = 0.6           # m: worst allowed scatter of the positions about the fitted line
+MAX_MPH = 120.0         # above this the track is a tracking mistake, not a car
+
+
+def band_of(mph: float | None) -> str:
+    if mph is None:
+        return "unmeasured"
+    if mph < UNDER_BELOW:
+        return "under"
+    if mph <= ON_UP_TO:
+        return "on"
+    if mph <= OVER_UP_TO:
+        return "over"
+    return "excessive"
+
+
+# ------------------------------------------------------------------ geometry
+def _solve(a: list[list[float]], b: list[float]) -> list[float]:
+    """Gaussian elimination with partial pivoting. Raises ValueError if singular."""
+    n = len(b)
+    m = [row[:] + [b[i]] for i, row in enumerate(a)]
+    for c in range(n):
+        p = max(range(c, n), key=lambda r: abs(m[r][c]))
+        if abs(m[p][c]) < 1e-12:
+            raise ValueError("the points don't define a perspective (three in a line?)")
+        m[c], m[p] = m[p], m[c]
+        for r in range(n):
+            if r != c:
+                f = m[r][c] / m[c][c]
+                for k in range(c, n + 1):
+                    m[r][k] -= f * m[c][k]
+    return [m[i][n] / m[i][i] for i in range(n)]
+
+
+def homography(src: list[tuple[float, float]], dst: list[tuple[float, float]]) -> list[list[float]]:
+    """3x3 matrix mapping the four src points onto the four dst points."""
+    a, b = [], []
+    for (x, y), (u, v) in zip(src, dst):
+        a.append([x, y, 1, 0, 0, 0, -u * x, -u * y]); b.append(u)
+        a.append([0, 0, 0, x, y, 1, -v * x, -v * y]); b.append(v)
+    h = _solve(a, b)
+    return [h[0:3], h[3:6], [h[6], h[7], 1.0]]
+
+
+def apply(h: list[list[float]], x: float, y: float) -> tuple[float, float]:
+    w = h[2][0] * x + h[2][1] * y + h[2][2]
+    if abs(w) < 1e-12:
+        raise ValueError("point at infinity")
+    return ((h[0][0] * x + h[0][1] * y + h[0][2]) / w, (h[1][0] * x + h[1][1] * y + h[1][2]) / w)
+
+
+def invert(h: list[list[float]]) -> list[list[float]]:
+    (a, b, c), (d, e, f), (g, i, j) = h
+    det = a * (e * j - f * i) - b * (d * j - f * g) + c * (d * i - e * g)
+    if abs(det) < 1e-12:
+        raise ValueError("not invertible")
+    return [[(e * j - f * i) / det, (c * i - b * j) / det, (b * f - c * e) / det],
+            [(f * g - d * j) / det, (a * j - c * g) / det, (c * d - a * f) / det],
+            [(d * i - e * g) / det, (b * g - a * i) / det, (a * e - b * d) / det]]
+
+
+def _third_point(p: tuple[float, float], q: tuple[float, float], dp: float, dq: float) -> tuple[float, float]:
+    """The point dp from p and dq from q, on the +y side of the line p→q."""
+    base = math.dist(p, q)
+    if base <= 0 or dp + dq < base or abs(dp - dq) > base:
+        raise ValueError("these distances can't form a triangle — check the measurements")
+    along = (dp * dp - dq * dq + base * base) / (2 * base)
+    up = math.sqrt(max(0.0, dp * dp - along * along))
+    ux, uy = (q[0] - p[0]) / base, (q[1] - p[1]) / base
+    # left-hand normal of p→q is (-uy, ux); choose the one with +y
+    nx, ny = -uy, ux
+    if ny < 0:
+        nx, ny = -nx, -ny
+    return (p[0] + along * ux + up * nx, p[1] + along * uy + up * ny)
+
+
+def ground_points(m: dict) -> tuple[list[tuple[float, float]], dict]:
+    """Ground positions (metres) of A, B, C, D from the measured distances, plus a check.
+
+    A is (0, 0) and B is (ab, 0): x is along the road, y across it towards the far kerb.
+    """
+    ab, cd, ac, bd = (float(m[k]) for k in ("ab", "cd", "ac", "bd"))
+    if min(ab, cd, ac, bd) <= 0:
+        raise ValueError("every distance must be more than 0 m")
+    a, b = (0.0, 0.0), (ab, 0.0)
+    ad = m.get("ad")
+    if ad:
+        d = _third_point(a, b, float(ad), bd)
+        c = _third_point(a, d, ac, cd)
+        if c[1] < 0:  # must be across the road from A, like D
+            raise ValueError("C comes out on the wrong side — check the measurements")
+        check = {"measured": "C–D", "error_m": 0.0, "note": "shape fixed by the diagonal A–D"}
+    else:
+        c, d = (0.0, ac), (ab, bd)
+        err = abs(math.dist(c, d) - cd)
+        check = {"measured": "C–D", "error_m": round(err, 2),
+                 "note": "no diagonal: C taken straight across from A and D from B"}
+    return [a, b, c, d], check
+
+
+@dataclass
+class Calibration:
+    points: list[tuple[float, float]]     # A, B, C, D in the picture (frame px)
+    ground: list[tuple[float, float]]     # A, B, C, D on the ground (m)
+    h: list[list[float]]                  # picture -> ground
+    correction: float = 1.0               # multiply speeds by this (from drive-past checks)
+    check: dict | None = None
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "Calibration":
+        pts = [(float(x), float(y)) for x, y in d["points"]]
+        if len(pts) != 4:
+            raise ValueError("four points are needed: A, B, C, D")
+        ground, check = ground_points(d)
+        h = homography(pts, ground)
+        pct = float(d.get("correction_pct") or 0)
+        if not -30 <= pct <= 30:
+            raise ValueError("the speed correction must be between -30 % and +30 %")
+        cal = cls(pts, ground, h, 1 + pct / 100, check)
+        # The picture points must map back onto themselves (a sanity check of the maths)
+        for (x, y), g in zip(pts, ground):
+            if math.dist(cal.to_ground(x, y), g) > 0.05:
+                raise ValueError("the points don't give a usable perspective — are A–D in order?")
+        return cal
+
+    def to_ground(self, x: float, y: float) -> tuple[float, float]:
+        return apply(self.h, x, y)
+
+    def ticks(self, step: float = 1.0) -> list[dict]:
+        """Lines across the road every `step` m along it, in picture px, for checking by eye."""
+        inv = invert(self.h)
+        xs = [g[0] for g in self.ground]
+        width = max(g[1] for g in self.ground)
+        lo, hi = math.floor(min(xs) / step), math.ceil(max(xs) / step)
+        out = []
+        for k in range(lo, hi + 1):
+            m = k * step
+            try:
+                p, q = apply(inv, m, 0.0), apply(inv, m, width)
+            except ValueError:
+                continue
+            out.append({"m": round(m, 2), "from": [round(p[0], 1), round(p[1], 1)],
+                        "to": [round(q[0], 1), round(q[1], 1)]})
+        return out
+
+
+def fit_speed(samples: list[tuple[float, float]]) -> tuple[float, float]:
+    """Least-squares slope (m/s) of position against time, and the RMS scatter (m)."""
+    n = len(samples)
+    mt = sum(t for t, _ in samples) / n
+    mu = sum(u for _, u in samples) / n
+    stt = sum((t - mt) ** 2 for t, _ in samples)
+    if stt <= 0:
+        raise ValueError("no time between samples")
+    slope = sum((t - mt) * (u - mu) for t, u in samples) / stt
+    rms = math.sqrt(sum((u - (mu + slope * (t - mt))) ** 2 for t, u in samples) / n)
+    return slope, rms
+
+
+def measure(cal: Calibration | None, samples: list[tuple[float, float, float]]) -> tuple[float | None, str]:
+    """Speed in mph from (time, wheels x, wheels y) samples, and how it went.
+
+    The second value is "ok", or why there is no speed: "uncalibrated", "short" (too few
+    clear frames or too little travel) or "noisy" (the positions don't fit a steady speed).
+    """
+    if cal is None:
+        return None, "uncalibrated"
+    if len(samples) < MIN_SAMPLES:
+        return None, "short"
+    pts = []
+    for t, x, y in samples:
+        try:
+            pts.append((t, cal.to_ground(x, y)[0]))
+        except ValueError:
+            continue
+    if len(pts) < MIN_SAMPLES or pts[-1][0] - pts[0][0] < MIN_SECONDS:
+        return None, "short"
+    if abs(max(u for _, u in pts) - min(u for _, u in pts)) < MIN_METRES:
+        return None, "short"
+    slope, rms = fit_speed(pts)
+    mph = abs(slope) * MS_TO_MPH * cal.correction
+    if rms > MAX_RMS or mph > MAX_MPH:
+        return None, "noisy"
+    return round(mph, 1), "ok"
+
+
+class FrameClock:
+    """Times frames by the stream's own timestamps, tied to the wall clock.
+
+    Frames can arrive in bursts (a 1/30 s stream gave 10 frames in 0.1 s), so the time a
+    frame is read is no good for speed. The stream's position (ms) is exact; it is anchored
+    to the wall clock and re-anchored if it jumps back or drifts more than MAX_DRIFT s.
+    With no usable stream time it falls back to the wall clock (source "clock").
+    """
+
+    MAX_DRIFT = 2.0
+
+    def __init__(self):
+        self._base: tuple[float, float] | None = None   # (wall, pos_s)
+        self._last_pos: float | None = None
+        self.source = "clock"
+
+    def time(self, wall: float, pos_ms: float | None) -> float:
+        if not pos_ms or pos_ms <= 0:
+            self._base, self._last_pos, self.source = None, None, "clock"
+            return wall
+        pos = pos_ms / 1000
+        if self._base is None or self._last_pos is None or pos <= self._last_pos:
+            self._base = (wall, pos)
+        t = self._base[0] + (pos - self._base[1])
+        if abs(t - wall) > self.MAX_DRIFT:
+            self._base, t = (wall, pos), wall
+        self._last_pos, self.source = pos, "stream"
+        return t

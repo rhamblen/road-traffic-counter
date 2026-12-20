@@ -16,11 +16,16 @@ A vehicle is counted once, when its track ends, if:
 Direction comes from the frame-to-frame movement of the box's left and right
 edges, skipping any edge at the side of the detection area: a car half in view
 grows or shrinks there, which would otherwise fool the direction.
+
+For speed, each track also keeps its wheels' position at every frame where the whole box
+is clear of the sides of the area (speed.measure turns these into mph), and its box
+heights (night.HeadlightBand learns from them how high headlights sit).
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import NamedTuple
 
 MIN_FRAMES = 3
 MIN_TRAVEL = 60       # px
@@ -53,6 +58,19 @@ class Track:
     parked: bool = False
     # (time, wheels x, wheels y) over the last STATIC_SECONDS or so
     recent: list[tuple[float, float, float]] = field(default_factory=list)
+    # (time, wheels x, wheels y) at frames where the box is clear of the area's sides
+    samples: list[tuple[float, float, float]] = field(default_factory=list)
+    # (wheels x, box height) at the same frames
+    heights: list[tuple[float, float]] = field(default_factory=list)
+
+
+class Passed(NamedTuple):
+    """A counted vehicle. Indexes 0 and 1 are (first_seen, direction) as before."""
+    first: float
+    sign: int
+    last: float
+    samples: list[tuple[float, float, float]]
+    heights: list[tuple[float, float]]
 
 
 def iou(a: tuple[float, float, float, float], b: tuple[float, float, float, float]) -> float:
@@ -101,11 +119,11 @@ class Tracker:
         return any(now - seen <= PARKED_MEMORY and iou(box, spot) >= PARKED_IOU
                    for spot, seen in self.parked_spots)
 
-    def update(self, now: float, detections: list[tuple[int, float, float, float, float]]) -> list[tuple[float, int]]:
+    def update(self, now: float, detections: list[tuple[int, float, float, float, float]]) -> list[Passed]:
         """detections: (track_id, x1, y1, x2, y2) in frame coordinates.
 
-        Returns the vehicles finished this frame as (first_seen_time, direction), where
-        direction is +1 for left-to-right and -1 for right-to-left.
+        Returns the vehicles finished this frame (Passed: first_seen_time, direction, ...),
+        where direction is +1 for left-to-right and -1 for right-to-left.
         """
         self.parked_spots = [s for s in self.parked_spots if now - s[1] <= PARKED_MEMORY]
         for tid, x1, y1, x2, y2 in detections:
@@ -119,6 +137,9 @@ class Tracker:
             cx = (x1 + x2) / 2
             if point_in_polygon(cx, y2, self.road):
                 t.on_road = True
+            if x1 > self.crop[0] + EDGE_MARGIN and x2 < self.crop[2] - EDGE_MARGIN:
+                t.samples.append((now, cx, y2))
+                t.heights.append((cx, y2 - y1))
             if not t.parked:
                 t.recent.append((now, cx, y2))
                 # Keep just over STATIC_SECONDS of history
@@ -140,5 +161,5 @@ class Tracker:
                 continue
             move = movement(t.edges, self.crop)
             if abs(move) >= MIN_TRAVEL:
-                done.append((t.first, 1 if move > 0 else -1))
+                done.append(Passed(t.first, 1 if move > 0 else -1, t.last, t.samples, t.heights))
         return done

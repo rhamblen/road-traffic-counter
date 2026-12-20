@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}Speed · Road traffic counter{% endblock %}
+{% block content %}
+<h1>Speed</h1>
+<p class="muted">How fast vehicles pass on this 30 mph road, in daylight. Each vehicle falls in one band; "not measured" covers night (not timed yet), and tracks too short or unsteady to time. Single readings are about ±5–10 %; the hourly and daily shares are the figures to trust.</p>
+<p id="uncal" class="notice" hidden>Speeds aren't calibrated yet, so vehicles are counted but not timed. Set the four measured points on the <a href="/calibrate">Calibrate</a> page.</p>
+
+{% for kind, heading in [("day", "Daily — by hour"), ("week", "Weekly — by day")] %}
+<section class="card speed-card" data-kind="{{ kind }}">
+  <div class="chart-head">
+    <h2>{{ heading }}</h2>
+    <div class="chart-nav">
+      <button type="button" data-go="prev" aria-label="Previous">‹</button>
+      <input type="date" aria-label="Choose {{ kind }}">
+      <button type="button" data-go="next" aria-label="Next">›</button>
+      <button type="button" data-go="now">{{ "Today" if kind == "day" else "This week" }}</button>
+    </div>
+  </div>
+  <div class="seg" role="radiogroup" aria-label="Direction">
+    <button type="button" role="radio" data-key="total" aria-checked="true">Both ways</button>
+    <button type="button" role="radio" data-key="to_reading_road" aria-checked="false">To {{ right_name }}</button>
+    <button type="button" role="radio" data-key="to_basingbourne_park" aria-checked="false">To {{ left_name }}</button>
+  </div>
+  <p class="chart-sum"><span class="chart-title muted"></span> <span class="chart-total"></span></p>
+  <div class="share" aria-label="Share in each band"></div>
+  <div class="legend" aria-label="Key">
+    {% for b in ["under", "on", "over", "excessive", "unmeasured"] %}
+    <span class="key"><svg width="14" height="14" aria-hidden="true"><rect x="2" y="1" width="10" height="13" rx="2" class="band-{{ b }}"/></svg>{{ band_names[b] }}</span>
+    {% endfor %}
+  </div>
+  <div class="chart" aria-live="polite"></div>
+  <details class="chart-table">
+    <summary class="muted">Show as a table</summary>
+    <table class="counts"><thead><tr><th>Period</th>{% for b in ["under", "on", "over", "excessive", "unmeasured"] %}<th>{{ band_names[b] }}</th>{% endfor %}</tr></thead><tbody></tbody></table>
+  </details>
+</section>
+{% endfor %}
+
+<section class="card">
+  <h2>Download each vehicle</h2>
+  <form class="download" action="/download/vehicles.csv" method="get">
+    <label>From <input type="date" name="start"></label>
+    <label>To <input type="date" name="end"></label>
+    <button type="submit">Download CSV</button>
+    <a class="muted" href="/download/vehicles.csv">all data</a>
+  </form>
+  <p class="muted small">One row per vehicle: <code>time, direction, mode, speed_mph, band, quality, gap_s</code>. <code>quality</code> says why a vehicle has no speed (<code>night</code>, <code>uncalibrated</code>, <code>short</code>, <code>noisy</code>); <code>gap_s</code> is the seconds since the previous vehicle going the same way, so free-flowing vehicles (gap over ~5 s) can be told from ones held up in traffic.</p>
+</section>
+<div id="tip" class="tip" hidden></div>
+{% endblock %}

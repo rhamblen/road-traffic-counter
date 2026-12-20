@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block title %}Calibrate · Road traffic counter{% endblock %}
+{% block content %}
+<h1>Calibrate</h1>
+<p class="muted">Set what the counter looks at on the camera's latest picture. Changes take effect straight away, with no restart. Re-do both if the camera is moved.</p>
+
+<section class="card">
+  <div class="chart-head">
+    <div class="seg" role="radiogroup" aria-label="What to edit">
+      <button type="button" role="radio" data-mode="road" aria-checked="true">1 · Road outline (kerbs)</button>
+      <button type="button" role="radio" data-mode="speed" aria-checked="false">2 · Speed points</button>
+    </div>
+    <div class="chart-nav">
+      <button type="button" id="zoom">Zoom to road</button>
+      <button type="button" id="refresh">New picture</button>
+    </div>
+  </div>
+  <p class="muted small" id="help-road">Drag the red corners onto the kerbs: the top edge along the far kerb, the bottom edge along your side of the road. A vehicle counts only if its wheels touch this outline. Double-click an edge to add a corner; double-click a corner to remove it.</p>
+  <p class="muted small" id="help-speed" hidden>Drag A and B to two points on your side of the road, and C and D to the far kerb opposite them, on the road surface. Spread them as wide as the view allows. Then type the distances you measured on site. The yellow lines across the road are every metre: they should look evenly spaced on the real road.</p>
+  <div class="calib-wrap">
+    <svg id="calib" viewBox="0 0 1280 720" role="img" aria-label="Camera picture with the road outline and speed points">
+      <image id="frame" href="/frame.jpg" x="0" y="0" width="1280" height="720"/>
+      <rect id="crop" class="crop"/>
+      <polygon id="night" class="night"/>
+      <g id="ticks"></g>
+      <polygon id="road" class="road"/>
+      <g id="handles"></g>
+    </svg>
+    <p id="noframe" class="notice" hidden>No picture from the camera yet. Check the Live page.</p>
+  </div>
+  <div class="legend">
+    <span class="key"><svg width="22" height="14" aria-hidden="true"><path d="M2 12L8 2H20L14 12Z" fill="none" stroke="#ff0000" stroke-width="2"/></svg>Road outline</span>
+    <span class="key"><svg width="22" height="14" aria-hidden="true"><path d="M2 12L8 2H20L14 12Z" fill="none" stroke="#ff9f1a" stroke-width="1.5" stroke-dasharray="3 3"/></svg>Night: where headlights are looked for</span>
+    <span class="key"><svg width="22" height="14" aria-hidden="true"><rect x="2" y="2" width="18" height="10" fill="none" stroke="#9aa3af" stroke-width="1" stroke-dasharray="4 3"/></svg>Area given to the detector</span>
+    <span class="key"><svg width="22" height="14" aria-hidden="true"><path d="M4 12L10 2M12 12L18 2" stroke="#ffd400" stroke-width="1.5"/></svg>Speed: every metre along the road</span>
+  </div>
+</section>
+
+<section class="card" id="road-card">
+  <h2>Road outline</h2>
+  <p class="small"><span id="road-source" class="muted"></span></p>
+  <div class="controls">
+    <button type="button" id="save-road">Save outline</button>
+    <button type="button" id="reset-road">Back to the .env outline</button>
+    <span id="road-msg" class="muted small"></span>
+  </div>
+  <p class="muted small" id="night-band"></p>
+</section>
+
+<section class="card" id="speed-card">
+  <h2>Speed points</h2>
+  <p class="small"><span id="speed-state" class="muted"></span></p>
+  <div class="dist-grid">
+    <label>A–B (your side) <input type="number" step="0.01" min="0" id="d-ab"> m</label>
+    <label>C–D (far kerb) <input type="number" step="0.01" min="0" id="d-cd"> m</label>
+    <label>A–C (across) <input type="number" step="0.01" min="0" id="d-ac"> m</label>
+    <label>B–D (across) <input type="number" step="0.01" min="0" id="d-bd"> m</label>
+    <label>A–D (diagonal, check) <input type="number" step="0.01" min="0" id="d-ad"> m</label>
+    <label>Correction <input type="number" step="0.1" min="-30" max="30" id="d-corr"> %</label>
+  </div>
+  <p class="muted small">Leave the diagonal blank if you didn't measure it: C is then taken as straight across from A, and D from B. Correction stays at 0 until drive-past checks at a known speed show a consistent error (e.g. reading 5 % high → −5).</p>
+  <div class="controls">
+    <button type="button" id="save-speed">Save calibration</button>
+    <button type="button" id="reset-speed">Remove calibration</button>
+    <span id="speed-msg" class="muted small"></span>
+  </div>
+</section>
+{% endblock %}

@@ -51,3 +51,28 @@ def test_bad_direction(tmp_path):
 def test_survives_restart(tmp_path):
     Store(str(tmp_path / "c.db")).add("261218-1700-1800", RIGHT)
     assert Store(str(tmp_path / "c.db")).rows()[0]["total"] == 1
+
+
+def test_vehicle_records_and_csv(tmp_path):
+    s = Store(str(tmp_path / "c.db"))
+    ts = datetime(2026, 12, 20, 10, 15, 0).timestamp()
+    s.add_vehicle(ts, RIGHT, "day", 31.4, "ok", 4.2)
+    s.add_vehicle(ts + 60, LEFT, "night", None, "night", None)
+    rows = s.vehicles("261220", "261220")
+    assert [r["direction"] for r in rows] == [RIGHT, LEFT]
+    assert rows[0]["period"] == "261220-1000-1100" and rows[0]["speed_mph"] == 31.4
+    lines = s.vehicles_csv().strip().splitlines()
+    assert lines[0] == "time,direction,mode,speed_mph,band,quality,gap_s"
+    assert lines[1] == "2026-12-20 10:15:00,to_reading_road,day,31.4,on,ok,4.2"
+    assert lines[2] == "2026-12-20 10:16:00,to_basingbourne_park,night,,unmeasured,night,"
+    with pytest.raises(ValueError):
+        s.add_vehicle(ts, "sideways", "day", None, "short", None)
+
+
+def test_settings(tmp_path):
+    s = Store(str(tmp_path / "c.db"))
+    assert s.get_setting("road", "none") == "none"
+    s.set_setting("road", [[1, 2], [3, 4]])
+    assert s.get_setting("road") == [[1, 2], [3, 4]]
+    s.set_setting("road", None)
+    assert s.get_setting("road") is None

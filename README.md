@@ -15,6 +15,7 @@ the drive are never counted.
 | 1 | YOLO on the GPU counts vehicles on the road by direction into an hourly table (headlights followed at night); live page with this hour's counts, the counting area and today's table; CSV download by date range | ◐ |
 | 2 | Stats tab: daily (by hour), weekly (6-hour blocks, Monday–Sunday) and monthly (by day) bar charts, total or either direction | ◐ |
 | 3 | Optional: accuracy check page, Home Assistant sensors | ☐ |
+| 4 | Daytime speed of each vehicle in bands (under 28 · 28–33 · 33–40 · over 40 mph) by hour and direction; Calibrate page for the road outline and four measured points; night band learned from daytime car sizes | ◐ |
 
 The full roadmap is in [docs/project-plan.md](docs/project-plan.md).
 
@@ -26,6 +27,8 @@ Protect camera ──RTSP──► counter: YOLO11m (GPU) ──► tracker ─�
                               ▼                   moved? which way?          ▼
 Browser ──► Live: this hour · counting area · today by hour · CSV download
             Stats: daily · weekly · monthly bar charts, total or by direction
+            Speed: speed bands by hour / day · per-vehicle CSV
+            Calibrate: drag the road outline and the 4 measured points onto the picture
 ```
 
 - **Vehicles only** — YOLO's car, bus and truck classes; people, pets and bikes are
